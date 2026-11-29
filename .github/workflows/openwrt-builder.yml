@@ -130,6 +130,32 @@ jobs:
         grep -Fq '$(filter passwall2 passwall_packages,$(feed))' include/feeds.mk
         $GITHUB_WORKSPACE/$DIY_P2_SH
 
+    - name: Add latest Loyalsoldier geo data
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        GEODATA_DIR="files/usr/share/geodata"
+        BASE_URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download"
+
+        mkdir -p "$GEODATA_DIR"
+
+        for name in geoip geosite; do
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "$BASE_URL/$name.dat" \
+            -o "$GEODATA_DIR/$name.dat"
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "$BASE_URL/$name.dat.sha256sum" \
+            -o "/tmp/$name.dat.sha256sum"
+          install -m 0644 "$GEODATA_DIR/$name.dat" "$name.dat"
+          (cd "$GEODATA_DIR" && sha256sum -c "/tmp/$name.dat.sha256sum")
+          rm -f "$name.dat"
+          chmod 0644 "$GEODATA_DIR/$name.dat"
+          test -s "$GEODATA_DIR/$name.dat"
+          echo "Added $name.dat ($(du -h "$GEODATA_DIR/$name.dat" | cut -f1))"
+        done
+
+        ls -lh "$GEODATA_DIR"
+
     - name: Download package
       id: package
       run: |
