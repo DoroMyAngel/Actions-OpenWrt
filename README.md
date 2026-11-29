@@ -2,6 +2,10 @@
 
 ## 项目简介
 
+> **⚠️ 开发版提醒：本分支跟踪 OpenWrt main 开发分支，更新频繁，可能存在不稳定或兼容性问题。**
+>
+> **如果需要使用稳定版，请切换到 [openwrt-25.12 分支](https://github.com/DoroMyAngel/Actions-OpenWrt/tree/openwrt-25.12)。**
+
 本分支用于构建基于 OpenWrt 官方开发版的 x86_64 固件，跟踪官方 `main` 分支。防火墙以 OpenWrt 官方 firewall4 和 LuCI 实现为基础，额外集成 [SONiC Fullcone](https://github.com/mufeng05/openwrt-sonic-fullcone) 补丁；不使用 TurboACC，也不移植 LEDE 的第三方防火墙界面或运行状态补丁。
 
 ## 源码版本与更新策略
