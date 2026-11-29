@@ -67,6 +67,42 @@ sysctl -w net.ipv4.tcp_congestion_control=bbr
 
 Argon 和微信推送不再固定到某个历史 Commit；构建日志会记录本次实际使用的上游 Commit SHA。工作流会在编译前检查关键软件包、SONiC Fullcone 补丁和配置是否存在；若 feed 或补丁不兼容，会提前失败。第三方 feeds、软件包与 OpenWrt 25.12 的兼容性仍需由实际构建验证。内核模块必须与本次固件使用同一套内核构建结果，不要从其他版本单独复制安装。
 
+## Telegram Bot 通知配置
+
+本仓库的 **OpenWrt Builder** 和 **Update Checker** 工作流支持通过 Telegram Bot 发送编译结果及上游更新通知。配置一次仓库级 Actions Secrets 后，两个分支的工作流均可共用，无需分别设置。
+
+### 1. 创建 Telegram Bot 并获取 Token
+
+1. 在 Telegram 中搜索并打开官方机器人 [@BotFather](https://t.me/BotFather)。
+2. 发送 `/newbot`，按照提示设置 Bot 名称和用户名。
+3. 创建完成后，BotFather 会返回一串 HTTP API Token。请妥善保管，不要将 Token 写入仓库文件、公开 Issue 或提交到 Git。
+
+### 2. 获取 Chat ID
+
+1. 打开刚创建的 Bot，点击 **Start**，或向它发送一条消息（例如 `/start`）。
+2. 在浏览器中访问以下地址，将 `<YOUR_BOT_TOKEN>` 替换为 BotFather 提供的 Token：
+
+   `https://api.telegram.org/bot<YOUR_BOT_TOKEN>/getUpdates`
+
+3. 在返回的 JSON 中找到 `message` → `chat` → `id`，其数值就是个人聊天的 Chat ID。
+
+如果要发送到群组，请先将 Bot 添加到群组，并在群组中发送一条消息；再通过上述 `getUpdates` 响应找到对应群组的 `chat.id`。群组 Chat ID 通常是负数。请勿公开包含 Bot Token 的 API 地址或响应内容。
+
+### 3. 在 GitHub 中添加 Secrets
+
+1. 打开本仓库 GitHub 页面，进入 **Settings → Secrets and variables → Actions**。
+2. 在 **Repository secrets** 中点击 **New repository secret**。
+3. 分别创建以下两个 Secret（名称必须完全一致）：
+
+   | Name | Secret | 
+   |---|---|
+   | `TELEGRAM_BOT_TOKEN` | BotFather 提供的 Bot API Token |
+   | `TELEGRAM_CHAT_ID` | 接收通知的个人或群组 Chat ID |
+
+4. 保存后即可。两个分支的工作流会自动读取这两个仓库级 Secrets。
+
+如果没有配置其中任意一个 Secret，工作流会跳过 Telegram 通知，不影响固件编译或上游更新检查。修改或重新生成 Token 后，请在 GitHub 对应 Secret 中更新其值。
+
 ## 手动编译与自动编译
 
 1. 打开仓库的 **Actions** 页面。
