@@ -19,14 +19,15 @@
 - LuCI：使用官方 `luci-nginx` 集合，由 `nginx-full` 提供 Web 服务，通过 uWSGI 连接 LuCI；不启用 uHTTPd。包含 Argon 主题及简体中文支持。
 - 防火墙：OpenWrt 官方 firewall4 和官方 LuCI 防火墙页面，额外应用 SONiC Fullcone 补丁。
 - NAT 与流量卸载：SONiC Fullcone、OpenWrt 原生软件流量卸载；硬件流量卸载默认关闭。
-- 内核网络功能：BBR 内核模块、CAKE；启用内核 BTF 和 XDP sockets，为相关 eBPF 应用提供基础支持。
-- 虚拟化驱动：virtio-net、virtio-blk、virtio-scsi、e1000/e1000e、AHCI、ATA。
+- 内核网络功能：BBR 内核模块、CAKE；启用内核 BTF 和 XDP sockets，并编译 BPF 调度、Netlink 诊断及 NFQUEUE 相关内核模块，为 eBPF 和网络过滤应用提供基础支持。
+- 虚拟化驱动：virtio-net、virtio-blk、virtio-scsi、e1000/e1000e、AHCI、ATA；另包含 block-mount、FUSE 和 MACVLAN 支持。
+- UPnP：miniupnpd-nftables，提供 UPnP IGD / NAT-PMP 服务。
 - 代理：PassWall2、sing-box、Xray、Hysteria、geoview、TCPing、V2Ray GeoIP/GeoSite。
 - 容器：Docker、Docker Compose、Dockerman。
 - 远程接入与证书：Cloudflared、DDNS（Cloudflare）、ACME、FRP、ZeroTier。
 - 监控：Netdata、nlbwmon。
 - 网络工具：iperf3、tcpdump、nmap、bind-host、smartmontools、ethtool、curl、wget、ip-full、tc-full。
-- LuCI 与其他工具：Argon 主题、微信推送、ttyd、WOL、QEMU Guest Agent。
+- LuCI 与其他工具：Argon 主题、微信推送、ttyd（含简体中文包）、WOL、QEMU Guest Agent；另包含 procps-ng、procps-ng-watch 和 rclone。
 - 微信推送：启用本机硬盘信息检测和远程宿主机信息检测，不启用流量统计。
 - KMS：仅编译 vlmcsd 主程序，不编译 LuCI 管理界面或其中文包。
 
