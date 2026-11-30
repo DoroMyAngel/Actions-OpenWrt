@@ -8,10 +8,13 @@ permissions:
 
 jobs:
   generate-diffconfig:
-    name: Generate diffconfig for OpenWrt Builder #21
+    name: Generate diffconfig for OpenWrt Builder 21
     runs-on: ubuntu-latest
 
     steps:
+      - name: Checkout Actions-OpenWrt repository
+        uses: actions/checkout@v4
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -33,29 +36,133 @@ jobs:
           path: openwrt
           fetch-depth: 1
 
-      - name: Download and verify Builder #21 config
+      - name: Download and verify Builder 21 build information
         working-directory: openwrt
         run: |
+          set -euo pipefail
+
           curl --fail --location --retry 3 \
             "https://github.com/DoroMyAngel/Actions-OpenWrt/releases/download/snapshot-6.18.64/config.buildinfo" \
             --output .config
+          curl --fail --location --retry 3 \
+            "https://github.com/DoroMyAngel/Actions-OpenWrt/releases/download/snapshot-6.18.64/feeds.buildinfo" \
+            --output /tmp/feeds.buildinfo
 
           echo "d2c588bb6c5209ce199e9a10f19d37eb066451b656851f4e60b3899a070a8820  .config" | sha256sum --check
+          echo "5c8c97dfc0ff00abe1a0071124e8de3fb592cd9037b474b5a3b7554b15e834c4  /tmp/feeds.buildinfo" | sha256sum --check
 
-      - name: Generate diffconfig
+          echo "Original config: $(wc -l < .config) lines"
+          echo "Original enabled package selections: $(grep -c '^CONFIG_PACKAGE_.*=y$' .config || true)"
+
+      - name: Restore the exact feed revisions used by Builder 21
         working-directory: openwrt
         run: |
+          set -euo pipefail
+
+          # feeds.buildinfo records the feed URLs and revisions used for this build.
+          if ! grep -q '^src-' /tmp/feeds.buildinfo; then
+            echo "ERROR: feeds.buildinfo does not contain feed source declarations"
+            cat /tmp/feeds.buildinfo
+            exit 1
+          fi
+
+          cp /tmp/feeds.buildinfo feeds.conf.default
+
+          # Add any custom feed declared by this repository if it is not already
+          # present in the recorded build feed list.
+          while IFS= read -r line; do
+            case "$line" in
+              src-*)
+                feed_name="$(printf '%s\n' "$line" | awk '{print $2}')"
+                if ! awk -v name="$feed_name" '$1 ~ /^src-/ && $2 == name { found=1 } END { exit !found }' feeds.conf.default; then
+                  printf '%s\n' "$line" >> feeds.conf.default
+                fi
+                ;;
+            esac
+          done < "$GITHUB_WORKSPACE/feeds.conf.default"
+
+          echo "Feed configuration to restore:"
+          cat feeds.conf.default
+
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Restore local packages used by the firmware build
+        working-directory: openwrt
+        run: |
+          set -euo pipefail
+
+          # These packages are maintained outside the standard OpenWrt feeds.
+          git clone --depth 1 https://github.com/jerrykuku/luci-theme-argon.git /tmp/luci-theme-argon
+          mkdir -p package/luci-theme-argon
+          git -C /tmp/luci-theme-argon archive HEAD | tar -x -C package/luci-theme-argon
+
+          git clone --depth 1 https://github.com/tty228/luci-app-wechatpush.git /tmp/luci-app-wechatpush
+          mkdir -p package/luci-app-wechatpush
+          git -C /tmp/luci-app-wechatpush archive HEAD | tar -x -C package/luci-app-wechatpush
+
+          mkdir -p package/vlmcsd
+          cp -a "$GITHUB_WORKSPACE/package/vlmcsd/." package/vlmcsd/
+
+          test -f package/luci-theme-argon/Makefile
+          test -f package/luci-app-wechatpush/Makefile
+          test -f package/vlmcsd/Makefile
+
+          # Match the firmware build: this feed package was explicitly removed.
+          ./scripts/feeds uninstall luci-app-weechat
+
+      - name: Resolve the original configuration and generate diffconfig
+        working-directory: openwrt
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Keep a record of every enabled package before Kconfig resolution.
+          grep '^CONFIG_PACKAGE_.*=y$' .config | sort -u > /tmp/packages.before
+
+          # diffconfig.sh invokes Kconfig's conf binary and compares against the
+          # resolved configuration. Generate the package Kconfig metadata first.
+          make defconfig
+
+          grep '^CONFIG_PACKAGE_.*=y$' .config | sort -u > /tmp/packages.after
+          comm -23 /tmp/packages.before /tmp/packages.after > /tmp/packages.lost
+
+          if [ -s /tmp/packages.lost ]; then
+            echo "ERROR: make defconfig dropped enabled package selections."
+            echo "This usually means a package source/feed used by Builder 21 is still missing."
+            cat /tmp/packages.lost
+            exit 1
+          fi
+
+          for package in \
+            luci-app-passwall2 \
+            sing-box \
+            xray-core \
+            docker \
+            docker-compose \
+            zerotier \
+            nginx-full \
+            luci-nginx; do
+            grep -Fxq "CONFIG_PACKAGE_${package}=y" .config || {
+              echo "ERROR: expected package selection is missing: ${package}"
+              exit 1
+            }
+          done
+
           mkdir -p tmp
           ./scripts/diffconfig.sh > diffconfig
 
-          test -s diffconfig || {
-            echo "ERROR: generated diffconfig is empty"
-            exit 1
-          }
+          test -s diffconfig
+          grep -q '^CONFIG_PACKAGE_luci-app-passwall2=y$' diffconfig
+          grep -q '^CONFIG_PACKAGE_sing-box=y$' diffconfig
+          grep -q '^CONFIG_PACKAGE_xray-core=y$' diffconfig
 
-          echo "Generated diffconfig:"
-          ls -lh diffconfig
-          head -n 20 diffconfig
+          echo "Original config lines: $(wc -l < /tmp/packages.before) enabled package selections"
+          echo "Resolved config lines: $(wc -l < .config)"
+          echo "Generated diffconfig lines: $(wc -l < diffconfig)"
+          echo "Generated package selections: $(grep -c '^CONFIG_PACKAGE_' diffconfig || true)"
+          echo "Generated diffconfig preview:"
+          sed -n '1,80p' diffconfig
 
       - name: Upload diffconfig artifact
         uses: actions/upload-artifact@v4
