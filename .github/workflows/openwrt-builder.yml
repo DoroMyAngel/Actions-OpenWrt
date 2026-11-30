@@ -148,20 +148,25 @@ jobs:
         [ -e $CONFIG_FILE ] && mv $CONFIG_FILE openwrt/.config
         chmod +x $DIY_P2_SH
         cd openwrt
-        # Keep PassWall2 feeds available for package selection, but omit their invalid
-        # official-domain APK repositories from the generated distfeeds.list.
+        # Filter PassWall feeds only from generated APK repositories. Their signed
+        # SourceForge repositories are provided separately in repositories.d/passwall.list.
         python3 - <<'PY'
         from pathlib import Path
 
         feeds = Path("include/feeds.mk")
         content = feeds.read_text()
+        start = content.index("define FeedSourcesAppendAPK")
+        end = content.index("endef", start)
+        apk_block = content[start:end]
         old = '$(if $(CONFIG_FEED_$(feed)), \\'
-        new = '$(if $(and $(CONFIG_FEED_$(feed)),$(if $(filter passwall2 passwall_packages,$(feed)),,y)), \\'
-        if old not in content:
-            raise SystemExit("ERROR: could not find the expected APK feed-generation condition")
-        feeds.write_text(content.replace(old, new, 1))
+        new = '$(if $(and $(CONFIG_FEED_$(feed)),$(if $(filter passwall2 passwall_packages passwall_luci,$(feed)),,y)), \\'
+        if apk_block.count(old) != 1:
+            raise SystemExit("ERROR: expected exactly one feed condition in FeedSourcesAppendAPK")
+        apk_block = apk_block.replace(old, new, 1)
+        feeds.write_text(content[:start] + apk_block + content[end:])
         PY
-        grep -Fq '$(filter passwall2 passwall_packages,$(feed))' include/feeds.mk
+        grep -Fq '$(filter passwall2 passwall_packages passwall_luci,$(feed))' <(sed -n '/define FeedSourcesAppendAPK/,/endef/p' include/feeds.mk)
+        ! sed -n '/define FeedSourcesAppendOPKG/,/endef/p' include/feeds.mk | grep -Fq '$(filter passwall'
         $GITHUB_WORKSPACE/$DIY_P2_SH
 
     - name: Add latest Loyalsoldier geo data
@@ -193,10 +198,12 @@ jobs:
       run: |
         cd openwrt
         set -x
-        # Ensure PassWall2 APK repositories and their signing key enter the firmware overlay.
-        test -f files/etc/apk/repositories.d/customfeeds.list
-        grep -Fxq 'https://sourceforge.net/projects/openwrt-passwall-build/files/releases/packages-25.12/x86_64/passwall2/packages.adb' files/etc/apk/repositories.d/customfeeds.list
-        grep -Fxq 'https://sourceforge.net/projects/openwrt-passwall-build/files/releases/packages-25.12/x86_64/passwall_packages/packages.adb' files/etc/apk/repositories.d/customfeeds.list
+        # Ensure all three signed PassWall APK repositories and their signing key enter the firmware overlay.
+        test -f files/etc/apk/repositories.d/passwall.list
+        grep -Fxq 'https://sourceforge.net/projects/openwrt-passwall-build/files/releases/packages-25.12/x86_64/passwall2/packages.adb' files/etc/apk/repositories.d/passwall.list
+        grep -Fxq 'https://sourceforge.net/projects/openwrt-passwall-build/files/releases/packages-25.12/x86_64/passwall_packages/packages.adb' files/etc/apk/repositories.d/passwall.list
+        grep -Fxq 'https://sourceforge.net/projects/openwrt-passwall-build/files/releases/packages-25.12/x86_64/passwall_luci/packages.adb' files/etc/apk/repositories.d/passwall.list
+        test "$(grep -c '^https://sourceforge.net/projects/openwrt-passwall-build/' files/etc/apk/repositories.d/passwall.list)" -eq 3
         test -f files/etc/apk/keys/openwrt-passwall-build.pem
         make defconfig
         # Enforce the same Nginx-based LuCI variant as the main branch.
