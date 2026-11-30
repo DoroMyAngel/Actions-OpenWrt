@@ -57,7 +57,7 @@ jobs:
               source_ref="main"
             elif [[ "$CONFIG_BRANCH" == "openwrt-25.12" ]]; then
               source_ref="$(git ls-remote --tags --refs "$OPENWRT_REPO" 'refs/tags/v25.12.*' |
-                awk '{ sub("refs/tags/", "", $2); if ($2 ~ /^v25\\.12\\.[0-9]+$/) print $2 }' |
+                awk '{ sub("refs/tags/", "", $2); if ($2 ~ /^v25\.12\.[0-9]+$/) print $2 }' |
                 sort -V | tail -n1)"
             else
               echo "::error::Unsupported configuration branch: $CONFIG_BRANCH"
@@ -65,7 +65,7 @@ jobs:
             fi
           fi
 
-          if [[ "$CONFIG_BRANCH" == "openwrt-25.12" && ! "$source_ref" =~ ^v25\\.12\\.[0-9]+$ ]]; then
+          if [[ "$CONFIG_BRANCH" == "openwrt-25.12" && ! "$source_ref" =~ ^v25\.12\.[0-9]+$ ]]; then
             echo "::error::Expected an official OpenWrt v25.12.x tag, got: $source_ref"
             exit 1
           fi
