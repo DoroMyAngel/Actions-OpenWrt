@@ -1,0 +1,66 @@
+name: Generate diffconfig
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate-diffconfig:
+    name: Generate diffconfig for OpenWrt Builder #21
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            flex \
+            bison \
+            gawk \
+            gettext \
+            libncurses-dev \
+            libssl-dev \
+            zlib1g-dev
+
+      - name: Checkout OpenWrt source
+        uses: actions/checkout@v4
+        with:
+          repository: openwrt/openwrt
+          ref: 139ef4ec9899ded9a57a409da17a3d176eeedb8a
+          path: openwrt
+          fetch-depth: 1
+
+      - name: Download and verify Builder #21 config
+        working-directory: openwrt
+        run: |
+          curl --fail --location --retry 3 \
+            "https://github.com/DoroMyAngel/Actions-OpenWrt/releases/download/snapshot-6.18.64/config.buildinfo" \
+            --output .config
+
+          echo "d2c588bb6c5209ce199e9a10f19d37eb066451b656851f4e60b3899a070a8820  .config" | sha256sum --check
+
+      - name: Generate diffconfig
+        working-directory: openwrt
+        run: |
+          mkdir -p tmp
+          ./scripts/diffconfig.sh > diffconfig
+
+          test -s diffconfig || {
+            echo "ERROR: generated diffconfig is empty"
+            exit 1
+          }
+
+          echo "Generated diffconfig:"
+          ls -lh diffconfig
+          head -n 20 diffconfig
+
+      - name: Upload diffconfig artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: diffconfig-openwrt-builder-21
+          path: openwrt/diffconfig
+          if-no-files-found: error
+          retention-days: 30
