@@ -206,6 +206,9 @@ jobs:
         test "$(grep -c '^https://sourceforge.net/projects/openwrt-passwall-build/' files/etc/apk/repositories.d/passwall.list)" -eq 3
         test -f files/etc/apk/keys/openwrt-passwall-build.pem
         make defconfig
+        # Enforce apk-openssl and prevent the mutually exclusive mbedTLS variant.
+        grep -q '^CONFIG_PACKAGE_apk-openssl=y' .config
+        ! grep -q '^CONFIG_PACKAGE_apk-mbedtls=y' .config
         # Enforce the same Nginx-based LuCI variant as the main branch.
         grep -q '^CONFIG_PACKAGE_luci-nginx=y' .config
         ! grep -q '^CONFIG_PACKAGE_luci=y' .config
