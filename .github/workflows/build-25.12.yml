@@ -15,8 +15,11 @@ name: Build 25.12.x
 permissions:
   contents: write
 
+concurrency:
+  group: build-25.12
+  cancel-in-progress: false
+
 on:
-  repository_dispatch:
   workflow_dispatch:
     inputs:
       source_ref:
