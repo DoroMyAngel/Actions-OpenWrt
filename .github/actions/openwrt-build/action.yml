@@ -79,12 +79,12 @@ runs:
     - name: Load custom feeds and DIY part 1
       shell: bash
       env:
-        BUILD_VARIANT: ${{ inputs.variant }}
+        FIRMWARE_VARIANT: ${{ inputs.variant }}
         FEEDS_CONF: ${{ inputs.feeds_conf }}
         DIY_P1_SH: ${{ inputs.diy_p1 }}
       run: |
         set -euo pipefail
-        if [[ "$BUILD_VARIANT" == "snapshot" ]]; then
+        if [[ "$FIRMWARE_VARIANT" == "snapshot" ]]; then
           if [[ -e "$FEEDS_CONF" ]]; then
             cat "$FEEDS_CONF" >> openwrt/feeds.conf.default
           fi
@@ -194,7 +194,7 @@ runs:
     - name: Validate configuration and download packages
       shell: bash
       env:
-        BUILD_VARIANT: ${{ inputs.variant }}
+        FIRMWARE_VARIANT: ${{ inputs.variant }}
         PACKAGE_COMMON_DIR: ${{ inputs.package_common_dir }}
       working-directory: openwrt
       run: |
@@ -243,7 +243,7 @@ runs:
         grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config
         grep -q '^CONFIG_KERNEL_XDP_SOCKETS=y' .config
 
-        if [[ "$BUILD_VARIANT" == "snapshot" ]]; then
+        if [[ "$FIRMWARE_VARIANT" == "snapshot" ]]; then
           grep -q "Netfilter flow offload support" feeds/luci/applications/luci-app-firewall/htdocs/luci-static/resources/view/firewall/zones.js
           ! grep -q "Flow offloading type" feeds/luci/applications/luci-app-firewall/htdocs/luci-static/resources/view/firewall/zones.js
           test ! -e files/usr/libexec/luci-firewall-status
@@ -270,7 +270,7 @@ runs:
       id: compile
       shell: bash
       env:
-        BUILD_VARIANT: ${{ inputs.variant }}
+        FIRMWARE_VARIANT: ${{ inputs.variant }}
         SOURCE_REF: ${{ inputs.source_ref }}
       working-directory: openwrt
       run: |
@@ -285,7 +285,7 @@ runs:
         fi
         version_number="$(sed -n 's/^CONFIG_VERSION_NUMBER="\\(.*\\)"/\\1/p' .config | head -n1)"
         version_code="$(sed -n 's/^CONFIG_VERSION_CODE="\\(.*\\)"/\\1/p' .config | head -n1)"
-        if [[ "$BUILD_VARIANT" == "snapshot" ]]; then
+        if [[ "$FIRMWARE_VARIANT" == "snapshot" ]]; then
           version_number="${version_number:-SNAPSHOT}"
           version_code="${version_code:-$(tr -d '\\r\\n' < "$version_file")}"
           release_version="snapshot-${version_code//[^A-Za-z0-9._-]/-}"
