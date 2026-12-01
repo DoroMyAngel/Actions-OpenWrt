@@ -32,7 +32,7 @@ env:
   REPO_URL: https://github.com/openwrt/openwrt
   REPO_BRANCH: main
   FEEDS_CONF: config/snapshot/feeds.conf.default
-  CONFIG_FILE: config/snapshot/.config
+  CONFIG_FILE: config/.config
   DIY_P1_SH: scripts/snapshot/diy-part1.sh
   DIY_P2_SH: scripts/snapshot/diy-part2.sh
   FILES_COMMON_DIR: files/common
@@ -134,7 +134,6 @@ jobs:
     - name: Load custom configuration
       run: |
         bash "$GITHUB_WORKSPACE/scripts/common/prepare-build.sh"
-        chmod +x openwrt/files/etc/uci-defaults/zz-miniupnpd-ext-allow-private-ipv4
         chmod +x "$DIY_P1_SH" "$DIY_P2_SH"
         cd openwrt
         # Filter PassWall feeds only from generated APK repositories. Their signed
@@ -231,8 +230,6 @@ jobs:
         test ! -e files/usr/libexec/luci-firewall-status
         test ! -e files/etc/init.d/tcp-cca
         test -f files/etc/uci-defaults/zz-sonic-fullcone
-        test -x files/etc/uci-defaults/zz-miniupnpd-ext-allow-private-ipv4
-        grep -Fq "ext_allow_private_ipv4='1'" files/etc/uci-defaults/zz-miniupnpd-ext-allow-private-ipv4
         test -f package/network/config/firewall4/patches/001-sonic-fullcone.patch
         test -f feeds/luci/applications/luci-app-firewall/patches/001-add-fullcone-options.patch
         test -f package/libs/libnftnl/patches/001-libnftnl-add-fullcone-expression-support.patch
