@@ -224,7 +224,7 @@ jobs:
         grep -q '^CONFIG_PACKAGE_nginx-mod-ubus=y' .config
         grep -q '^CONFIG_PACKAGE_uwsgi-luci-support=y' .config
         ! grep -q '^CONFIG_PACKAGE_uhttpd[^=]*=y' .config
-        test -f package/vlmcsd/Makefile
+        test -f "$PACKAGE_COMMON_DIR/vlmcsd/Makefile"
         grep -q '^CONFIG_PACKAGE_vlmcsd=y' .config
         grep -q '^CONFIG_PACKAGE_luci-app-wechatpush=y' .config
         grep -q '^CONFIG_PACKAGE_luci-app-wechatpush_Local_Disk_Information_Detection=y' .config
@@ -384,8 +384,8 @@ jobs:
       id: tag
       if: env.UPLOAD_RELEASE == 'true' && steps.organize.outputs.status == 'success' && !cancelled()
       run: |
-        echo "release_tag=25.12-${RELEASE_VERSION}" >> "$GITHUB_OUTPUT"
-        release_name="25.12-${RELEASE_VERSION}"
+        echo "release_tag=openwrt-${RELEASE_VERSION}" >> "$GITHUB_OUTPUT"
+        release_name="${RELEASE_VERSION}"
         echo "release_name=$release_name" >> "$GITHUB_OUTPUT"
         {
           echo "## Firmware Information"
