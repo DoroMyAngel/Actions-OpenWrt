@@ -131,18 +131,9 @@ jobs:
         test -f openwrt/package/luci-app-wechatpush/Makefile
         test -f openwrt/package/luci-app-wechatpush/po/zh_Hans/wechatpush.po
 
-    - name: Add vlmcsd server package
-      run: |
-        test -f "$PACKAGE_COMMON_DIR/vlmcsd/Makefile"
-        mkdir -p openwrt/package/vlmcsd
-        cp -a "$PACKAGE_COMMON_DIR/vlmcsd/." openwrt/package/vlmcsd/
-
     - name: Load custom configuration
       run: |
-        mkdir -p openwrt/files
-        cp -a "$FILES_COMMON_DIR/." openwrt/files/
-        cp -a "$FILES_VERSION_DIR/." openwrt/files/
-        cp "$CONFIG_FILE" openwrt/.config
+        bash "$GITHUB_WORKSPACE/scripts/common/prepare-build.sh"
         chmod +x openwrt/files/etc/uci-defaults/zz-miniupnpd-ext-allow-private-ipv4
         chmod +x "$DIY_P1_SH" "$DIY_P2_SH"
         cd openwrt
