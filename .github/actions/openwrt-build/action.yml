@@ -118,8 +118,8 @@ runs:
         start = content.index("define FeedSourcesAppendAPK")
         end = content.index("endef", start)
         apk_block = content[start:end]
-        old = '$(if $(CONFIG_FEED_$(feed)), \\'
-        new = '$(if $(and $(CONFIG_FEED_$(feed)),$(if $(filter passwall2 passwall_packages passwall_luci,$(feed)),,y)), \\'
+        old = '$(if $(CONFIG_FEED_$(feed)),' + ' ' + chr(92)
+        new = '$(if $(and $(CONFIG_FEED_$(feed)),$(if $(filter passwall2 passwall_packages passwall_luci,$(feed)),,y)),' + ' ' + chr(92)
         if apk_block.count(old) != 1:
             raise SystemExit("ERROR: expected exactly one feed condition in FeedSourcesAppendAPK")
         apk_block = apk_block.replace(old, new, 1)
