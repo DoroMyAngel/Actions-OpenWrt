@@ -43,13 +43,17 @@ package/
 
 scripts/
 ├── common/
-│   └── prepare-build.sh    # 两个 Builder 共用的 overlay/config/package 装载逻辑
+│   └── prepare-build.sh    # 公共 overlay/config/package 装载逻辑
 ├── snapshot/
 │   ├── diy-part1.sh
 │   └── diy-part2.sh
 └── 25.12/
     ├── diy-part1.sh
     └── diy-part2.sh
+
+.github/actions/
+└── openwrt-build/
+    └── action.yml          # feeds、第三方包、DIY、校验、下载和编译公共核心
 
 .github/workflows/
 ├── build-snapshot.yml
@@ -77,5 +81,5 @@ GitHub Actions 的 `schedule` 以及 `workflow_dispatch` 都要求工作流文�
 
 ## 当前迁移状态
 
-本分支已完成目录隔离、四个独立工作流入口，以及公共的配置/overlay/自定义软件包装载脚本。两个 Builder 的 feeds、编译、元数据、上传和通知步骤目前仍各自保留；后续可继续抽取公共编译核心，并通过实际 GitHub Actions 运行验证配置加载、feeds、软件包检查、编译和 Release 上传。**在完成首次构建验证前，不建议将本分支作为日常固件编译入口。**
+本分支已完成目录隔离、四个独立工作流入口，并将两个 Builder 共用的 feeds 更新/安装、第三方包准备、配置与 DIY 装载、Geo 数据下载、配置校验、依赖下载、固件编译和版本元数据提取抽取到 `.github/actions/openwrt-build/action.yml`。两个 Builder 仍分别负责上游源码选择、运行环境初始化、Artifact/Release 上传和 Telegram 通知；版本相关的 feeds、DIY 脚本、配置差异检查及 Release 命名仍由各自入口传入或处理。**公共 Action 已完成静态整合，但尚未通过实际 GitHub Actions 编译验证；首次构建成功前，不建议将本分支作为日常固件编译入口。**
 
