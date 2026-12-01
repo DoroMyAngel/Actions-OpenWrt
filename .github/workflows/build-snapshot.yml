@@ -95,7 +95,7 @@ jobs:
         if [ -e "$FEEDS_CONF" ]; then
           cat "$FEEDS_CONF" >> openwrt/feeds.conf.default
         fi
-        # TurboACC is no longer installed; no part-1 installer is run.
+        # TurboACC is no longer installed; the version-specific part-1 script is a no-op.
 
     - name: Update feeds
       run: cd openwrt && ./scripts/feeds update -a
