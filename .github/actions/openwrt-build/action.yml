@@ -38,26 +38,41 @@ runs:
       run: |
         set -euo pipefail
         python3 - <<'PY'
+        import re
+
         from pathlib import Path
 
         makefile = Path("package/network/utils/iproute2/Makefile")
         content = makefile.read_text()
-        old = """CONFIGURE_ARGS += \\
-        --include_dir="$(TOOLCHAIN_ROOT_DIR)/usr/include" \\
-        --libbpf_force=$(LIBBPF_FORCE) \\
-        --color=auto
-        """
-        new = """CONFIGURE_ARGS += \\
-        --include_dir="$(TOOLCHAIN_ROOT_DIR)/usr/include" \\
-        $(if $(LIBBPF_FORCE),--libbpf_force=$(LIBBPF_FORCE)) \\
-        --color=auto
-        """
-        if content.count(old) != 1:
-            raise SystemExit("ERROR: expected exactly one iproute2 LIBBPF_FORCE CONFIGURE_ARGS block; refusing to patch")
-        makefile.write_text(content.replace(old, new, 1))
+        pattern = re.compile(
+            r'(?m)^CONFIGURE_ARGS[ \t]*\+=[ \t]*\\\n'
+            r'[ \t]*--include_dir="\$\(TOOLCHAIN_ROOT_DIR\)/usr/include"[ \t]*\\\n'
+            r'[ \t]*--libbpf_force=\$\(LIBBPF_FORCE\)[ \t]*\\\n'
+            r'[ \t]*--color=auto[ \t]*$'
+        )
+        matches = list(pattern.finditer(content))
+        if len(matches) != 1:
+            raise SystemExit(
+                f"ERROR: expected exactly one iproute2 LIBBPF_FORCE CONFIGURE_ARGS block; found {len(matches)}; refusing to patch"
+            )
+
+        replacement = (
+            'CONFIGURE_ARGS += \\\n'
+            '\t--include_dir="$(TOOLCHAIN_ROOT_DIR)/usr/include" \\\n'
+            '\t$(if $(LIBBPF_FORCE),--libbpf_force=$(LIBBPF_FORCE)) \\\n'
+            '\t--color=auto'
+        )
+        patched, count = pattern.subn(lambda _: replacement, content, count=1)
+        if count != 1:
+            raise SystemExit("ERROR: iproute2 libbpf patch replacement failed")
+        makefile.write_text(patched)
+
         updated = makefile.read_text()
-        if updated.count("$(if $(LIBBPF_FORCE),--libbpf_force=$(LIBBPF_FORCE))") != 1:
+        conditional = "$(if $(LIBBPF_FORCE),--libbpf_force=$(LIBBPF_FORCE))"
+        if updated.count(conditional) != 1:
             raise SystemExit("ERROR: iproute2 libbpf conditional patch verification failed")
+        if "--libbpf_force=$(LIBBPF_FORCE)" in updated.replace(conditional, ""):
+            raise SystemExit("ERROR: unconditional --libbpf_force argument remains")
         print("Applied iproute2 patch: omit --libbpf_force when LIBBPF_FORCE is empty")
         PY
 
