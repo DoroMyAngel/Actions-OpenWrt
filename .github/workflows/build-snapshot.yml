@@ -214,7 +214,7 @@ jobs:
         grep -q '^CONFIG_PACKAGE_nginx-mod-ubus=y' .config
         grep -q '^CONFIG_PACKAGE_uwsgi-luci-support=y' .config
         ! grep -q '^CONFIG_PACKAGE_uhttpd[^=]*=y' .config
-        test -f package/vlmcsd/Makefile
+        test -f "$PACKAGE_COMMON_DIR/vlmcsd/Makefile"
         grep -q '^CONFIG_PACKAGE_vlmcsd=y' .config
         grep -q '^CONFIG_PACKAGE_luci-app-wechatpush=y' .config
         grep -q '^CONFIG_PACKAGE_luci-app-wechatpush_Local_Disk_Information_Detection=y' .config
@@ -384,7 +384,7 @@ jobs:
         if [[ "$GITHUB_REF_NAME" == "main" ]]; then
           release_name="SNAPSHOT-${RELEASE_VERSION#snapshot-}"
         else
-          release_name="$RELEASE_VERSION"
+          release_name="SNAPSHOT-${RELEASE_VERSION#snapshot-}"
         fi
         echo "release_name=$release_name" >> "$GITHUB_OUTPUT"
         {
