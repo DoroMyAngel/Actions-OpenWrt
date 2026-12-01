@@ -32,12 +32,10 @@ config/
     └── feeds.conf.default
 
 files/
-├── common/                 # 两版本共用的固件 overlay
-│   └── etc/
-│       ├── apk/
-│       └── uci-defaults/
-└── snapshot/               # SNAPSHOT 专属 overlay
-    └── etc/uci-defaults/
+└── common/                 # 两版本共用的固件 overlay
+    └── etc/
+        ├── apk/
+        └── uci-defaults/
 
 package/
 └── common/
@@ -66,7 +64,7 @@ scripts/
 - PassWall APK 仓库列表、签名公钥和 SONiC Fullcone 首启配置放在 `files/common`。
 - 已移除 SNAPSHOT 专属的 `zz-miniupnpd-ext-allow-private-ipv4` UPnP IPv4 设置；两版本目前没有版本专属的固件 overlay。
 - `vlmcsd` 软件包迁移到 `package/common`，两个 Builder 都从这里复制到 OpenWrt 源码树。
-- 25.12.x 目前没有额外的版本专属 overlay；如以后需要，可直接放入 `files/25.12`。
+- 当前两个版本均无版本专属 overlay；以后如确有差异，再分别增加 `files/snapshot` 或 `files/25.12`。
 
 ## 自动检查的运行条件
 
