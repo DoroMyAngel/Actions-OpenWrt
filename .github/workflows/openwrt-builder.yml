@@ -272,6 +272,14 @@ jobs:
       run: |
         set -euo pipefail
         cd openwrt
+
+        # Derive the release version from the validated official source tag (v25.12.x).
+        release_version="${SOURCE_REF#v}"
+        if [[ ! "$release_version" =~ ^25\.12\.[0-9]+$ ]]; then
+          echo "::error::Unable to derive a valid release version from SOURCE_REF: $SOURCE_REF"
+          exit 1
+        fi
+
         echo -e "$(nproc) thread compile"
         make -j$(nproc) || make -j1 || make -j1 V=s
 
