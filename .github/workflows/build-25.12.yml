@@ -31,13 +31,6 @@ on:
 env:
   REPO_URL: https://github.com/openwrt/openwrt
   RELEASE_SERIES: "25.12"
-  FEEDS_CONF: config/25.12/feeds.conf.default
-  CONFIG_FILE: config/.config
-  DIY_P1_SH: scripts/25.12/diy-part1.sh
-  DIY_P2_SH: scripts/25.12/diy-part2.sh
-  FILES_COMMON_DIR: files/common
-  FILES_VERSION_DIR: files/25.12
-  PACKAGE_COMMON_DIR: package/common
   UPLOAD_BIN_DIR: false
   UPLOAD_FIRMWARE: true
   UPLOAD_RELEASE: true
