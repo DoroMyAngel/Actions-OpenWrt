@@ -32,6 +32,35 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Fix iproute2 optional libbpf configure argument
+      shell: bash
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        from pathlib import Path
+
+        makefile = Path("package/network/utils/iproute2/Makefile")
+        content = makefile.read_text()
+        old = """CONFIGURE_ARGS += \\
+        --include_dir="$(TOOLCHAIN_ROOT_DIR)/usr/include" \\
+        --libbpf_force=$(LIBBPF_FORCE) \\
+        --color=auto
+        """
+        new = """CONFIGURE_ARGS += \\
+        --include_dir="$(TOOLCHAIN_ROOT_DIR)/usr/include" \\
+        $(if $(LIBBPF_FORCE),--libbpf_force=$(LIBBPF_FORCE)) \\
+        --color=auto
+        """
+        if content.count(old) != 1:
+            raise SystemExit("ERROR: expected exactly one iproute2 LIBBPF_FORCE CONFIGURE_ARGS block; refusing to patch")
+        makefile.write_text(content.replace(old, new, 1))
+        updated = makefile.read_text()
+        if updated.count("$(if $(LIBBPF_FORCE),--libbpf_force=$(LIBBPF_FORCE))") != 1:
+            raise SystemExit("ERROR: iproute2 libbpf conditional patch verification failed")
+        print("Applied iproute2 patch: omit --libbpf_force when LIBBPF_FORCE is empty")
+        PY
+
     - name: Load custom feeds and DIY part 1
       shell: bash
       env:
