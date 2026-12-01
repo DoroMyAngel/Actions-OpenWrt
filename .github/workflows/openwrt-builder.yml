@@ -174,23 +174,49 @@ jobs:
       run: |
         set -euo pipefail
         GEODATA_DIR="files/usr/share/geodata"
-        BASE_URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download"
+        RELEASE_API="https://api.github.com/repos/Loyalsoldier/v2ray-rules-dat/releases/latest"
 
         mkdir -p "$GEODATA_DIR"
 
+        # Resolve the latest release once, then use its immutable tag URL for every asset.
+        # This avoids the extra /releases/latest/download redirect that can return HTTP 618.
+        release_json="$(curl --fail --silent --show-error --location \
+          --retry 5 --retry-all-errors --retry-delay 3 --retry-max-time 120 \
+          --connect-timeout 20 --max-time 60 \
+          -H "Accept: application/vnd.github+json" \
+          -H "X-GitHub-Api-Version: 2022-11-28" \
+          -H "User-Agent: Actions-OpenWrt" \
+          "$RELEASE_API")"
+        release_tag="$(jq -er '.tag_name | select(type == "string" and test("^[A-Za-z0-9._-]+$"))' <<< "$release_json")"
+        echo "Using Loyalsoldier geo-data release: $release_tag"
+
         for name in geoip geosite; do
-          curl --fail --location --retry 3 --retry-delay 2 \
-            "$BASE_URL/$name.dat" \
-            -o "$GEODATA_DIR/$name.dat"
-          curl --fail --location --retry 3 --retry-delay 2 \
-            "$BASE_URL/$name.dat.sha256sum" \
-            -o "/tmp/$name.dat.sha256sum"
-          (cd "$GEODATA_DIR" && sha256sum -c "/tmp/$name.dat.sha256sum")
+          asset_url="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/$release_tag/$name.dat"
+          checksum_url="$asset_url.sha256sum"
+          data_tmp="$GEODATA_DIR/$name.dat.download"
+          checksum_tmp="/tmp/$name.dat.sha256sum"
+
+          curl --fail --silent --show-error --location \
+            --retry 5 --retry-all-errors --retry-delay 3 --retry-max-time 180 \
+            --connect-timeout 20 --max-time 300 \
+            -H "User-Agent: Actions-OpenWrt" \
+            "$asset_url" -o "$data_tmp"
+          test -s "$data_tmp"
+
+          curl --fail --silent --show-error --location \
+            --retry 5 --retry-all-errors --retry-delay 3 --retry-max-time 120 \
+            --connect-timeout 20 --max-time 60 \
+            -H "User-Agent: Actions-OpenWrt" \
+            "$checksum_url" -o "$checksum_tmp"
+          test -s "$checksum_tmp"
+
+          mv "$data_tmp" "$GEODATA_DIR/$name.dat"
+          (cd "$GEODATA_DIR" && sha256sum --strict -c "$checksum_tmp")
           chmod 0644 "$GEODATA_DIR/$name.dat"
-          test -s "$GEODATA_DIR/$name.dat"
           echo "Added $name.dat ($(du -h "$GEODATA_DIR/$name.dat" | cut -f1))"
         done
 
+        rm -f "$GEODATA_DIR"/*.download
         ls -lh "$GEODATA_DIR"
 
     - name: Download package
