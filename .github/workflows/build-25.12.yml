@@ -281,6 +281,7 @@ jobs:
           echo "::error::version.buildinfo is missing or empty"
           exit 1
         fi
+        release_version="${SOURCE_REF#v}"
         version_number="$(sed -n 's/^CONFIG_VERSION_NUMBER="\(.*\)"/\1/p' .config | head -n1)"
         version_code="$(sed -n 's/^CONFIG_VERSION_CODE="\(.*\)"/\1/p' .config | head -n1)"
         version_number="${version_number:-$release_version}"
@@ -296,7 +297,6 @@ jobs:
           openwrt_version="$version_number"
         fi
 
-        release_version="${SOURCE_REF#v}"
 
         # kernel.version contains LINUX_VERSION~LINUX_VERMAGIC-rLINUX_RELEASE.
         kernel_version_file="$(find staging_dir -type f -name kernel.version -print -quit)"
