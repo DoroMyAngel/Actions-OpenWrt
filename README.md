@@ -25,11 +25,10 @@
 
 ```text
 config/
+├── .config                  # 两版本共用的编译配置
 ├── snapshot/
-│   ├── .config
 │   └── feeds.conf.default
 └── 25.12/
-    ├── .config
     └── feeds.conf.default
 
 files/
@@ -63,9 +62,9 @@ scripts/
 
 ## 配置与 overlay 迁移说明
 
-- 两份 `.config` 和 `feeds.conf.default` 分别保存在对应版本目录，不混用。
+- 两版本的 `.config` 经过逐项比较，所有实际 Kconfig 选项完全一致，因此合并为公共的 `config/.config`；feeds 配置仍按版本独立保存。
 - PassWall APK 仓库列表、签名公钥和 SONiC Fullcone 首启配置放在 `files/common`。
-- `zz-miniupnpd-ext-allow-private-ipv4` 目前仅在 SNAPSHOT 配置中启用，因此放在 `files/snapshot`。
+- 已移除 SNAPSHOT 专属的 `zz-miniupnpd-ext-allow-private-ipv4` UPnP IPv4 设置；两版本目前没有版本专属的固件 overlay。
 - `vlmcsd` 软件包迁移到 `package/common`，两个 Builder 都从这里复制到 OpenWrt 源码树。
 - 25.12.x 目前没有额外的版本专属 overlay；如以后需要，可直接放入 `files/25.12`。
 
