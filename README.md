@@ -25,7 +25,6 @@
 
 ```text
 config/
-├── common/                 # 预留：两版本共用的配置片段
 ├── snapshot/
 │   ├── .config
 │   └── feeds.conf.default
@@ -46,7 +45,8 @@ package/
     └── vlmcsd/             # 两版本共用的自定义软件包
 
 scripts/
-├── common/                 # 预留：公共辅助脚本
+├── common/
+│   └── prepare-build.sh    # 两个 Builder 共用的 overlay/config/package 装载逻辑
 ├── snapshot/
 │   ├── diy-part1.sh
 │   └── diy-part2.sh
@@ -80,5 +80,5 @@ GitHub Actions 的定时 `schedule` 只会在仓库默认分支上触发。如�
 
 ## 当前迁移状态
 
-本分支已完成目录隔离和四个独立工作流入口的初步迁移。两个 Builder 当前仍保留各自完整的工作流步骤；后续还需要将重复的编译步骤抽取为公共可复用工作流或脚本，并通过实际 GitHub Actions 运行验证配置加载、feeds、软件包检查、编译和 Release 上传。**在完成首次构建验证前，不建议将本分支作为日常固件编译入口。**
+本分支已完成目录隔离、四个独立工作流入口，以及公共的配置/overlay/自定义软件包装载脚本。两个 Builder 的 feeds、编译、元数据、上传和通知步骤目前仍各自保留；后续可继续抽取公共编译核心，并通过实际 GitHub Actions 运行验证配置加载、feeds、软件包检查、编译和 Release 上传。**在完成首次构建验证前，不建议将本分支作为日常固件编译入口。**
 
