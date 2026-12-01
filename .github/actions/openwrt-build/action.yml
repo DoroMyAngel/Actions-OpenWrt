@@ -175,7 +175,7 @@ runs:
         grep -q '^CONFIG_PACKAGE_nginx-mod-ubus=y' .config
         grep -q '^CONFIG_PACKAGE_uwsgi-luci-support=y' .config
         ! grep -q '^CONFIG_PACKAGE_uhttpd[^=]*=y' .config
-        test -f "$PACKAGE_COMMON_DIR/vlmcsd/Makefile"
+        test -f package/vlmcsd/Makefile
         grep -q '^CONFIG_PACKAGE_vlmcsd=y' .config
         grep -q '^CONFIG_PACKAGE_luci-app-wechatpush=y' .config
         grep -q '^CONFIG_PACKAGE_luci-app-wechatpush_Local_Disk_Information_Detection=y' .config
@@ -219,8 +219,8 @@ runs:
         done
         set +x
         make download -j8
-        find dl -size -1024c -exec ls -l {} \\;
-        find dl -size -1024c -exec rm -f {} \\;
+        find dl -size -1024c -exec ls -l {} \;
+        find dl -size -1024c -exec rm -f {} \;
 
     - name: Compile firmware and collect metadata
       id: compile
@@ -289,7 +289,7 @@ runs:
           luci_variant="LuCI ${luci_branch:-unknown} branch"
         fi
 
-        grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\\1/' > DEVICE_NAME || true
+        grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME || true
         if [[ -s DEVICE_NAME ]]; then
           echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> "$GITHUB_ENV"
         fi
