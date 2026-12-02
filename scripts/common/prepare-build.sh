@@ -14,6 +14,8 @@ test -d "$PACKAGE_COMMON_DIR/vlmcsd"
 test -f "$PACKAGE_COMMON_DIR/vlmcsd/Makefile"
 test -f "$CONFIG_FILE"
 
+test -f "$FILES_VERSION_DIR/etc/apk/repositories.d/passwall.list"
+
 mkdir -p "$OPENWRT_DIR/files" "$OPENWRT_DIR/package/vlmcsd"
 cp -a "$FILES_COMMON_DIR/." "$OPENWRT_DIR/files/"
 
