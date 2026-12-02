@@ -106,7 +106,7 @@ jobs:
         patch_summary=""
         while read -r remote_url commit_sha description || [[ -n "${remote_url:-}" ]]; do
           [[ -z "${remote_url:-}" ]] && continue
-          [[ "$remote_url" == \\#* ]] && continue
+          [[ "$remote_url" == \#* ]] && continue
           if [[ ! "$remote_url" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git$ ]]; then
             echo "::error::Invalid PR source URL in manifest: $remote_url"
             exit 1
