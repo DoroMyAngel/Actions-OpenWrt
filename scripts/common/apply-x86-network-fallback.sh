@@ -25,7 +25,7 @@ if text.count(anchor) != 1:
         f"found {text.count(anchor)}. Refusing to modify upstream source."
     )
 
-fallback = """*)
+fallback = """# BEGIN Actions-OpenWrt dynamic x86 LAN/WAN fallback\n*)
 	# Generic x86 fallback for boards without a dedicated network layout.
 	# eth1 is WAN; every other physical Ethernet netdev becomes a LAN port.
 	lan_ports=""
@@ -58,5 +58,5 @@ PY
 # Verify the resulting script remains valid POSIX shell syntax.
 sh -n "$target"
 grep -Fq 'ucidef_set_interfaces_lan_wan "$lan_ports" "eth1"' "$target"
-grep -Fq '# BEGIN Actions-OpenWrt dynamic x86 LAN/WAN fallback' "$target" || true
+grep -Fq '# BEGIN Actions-OpenWrt dynamic x86 LAN/WAN fallback' "$target"
 echo "Verified dynamic x86 LAN/WAN fallback."
