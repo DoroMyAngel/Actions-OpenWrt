@@ -1,6 +1,6 @@
 #
-# OpenWrt kernel version update checker
-# Checks the active x86_64 kernel version in https://github.com/openwrt/openwrt
+# OpenWrt upstream commit update checker
+# Builds each new upstream main commit once, with pinned local PR commits.
 #
 
 name: Update Checker SNAPSHOT
@@ -12,7 +12,7 @@ on:
     - cron: "0 6 * * *"
 
 permissions:
-  contents: write
+  contents: read
   actions: write
 
 concurrency:
@@ -29,7 +29,12 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      - name: Get upstream kernel version
+      - name: Checkout build configuration
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Get upstream commit and kernel version
         id: upstream
         shell: bash
         run: |
@@ -37,20 +42,16 @@ jobs:
           git init -b main upstream
           git -C upstream remote add origin "$REPO_URL"
           git -C upstream fetch --depth=1 origin "$REPO_BRANCH"
-          # Fetch updates FETCH_HEAD but does not populate the working tree.
-          # Check out the fetched commit before reading source files below.
           git -C upstream checkout --detach FETCH_HEAD
           commit="$(git -C upstream rev-parse HEAD)"
 
-          # Resolve the kernel patch series selected by the x86 target.
+          # Keep the kernel version in notifications for reference only.
           patchver="$(sed -nE 's/^[[:space:]]*KERNEL_PATCHVER[[:space:]]*[:?+]?=[[:space:]]*([^[:space:]#]+).*/\1/p' upstream/target/linux/x86/Makefile | head -n1)"
           if [[ -z "$patchver" ]]; then
             echo "::error::Unable to determine KERNEL_PATCHVER from target/linux/x86/Makefile"
             exit 1
           fi
 
-          # The full kernel version suffix is defined in the per-series
-          # target/linux/generic/kernel-<patchver> file, not kernel-version.mk.
           kernel_details="upstream/target/linux/generic/kernel-${patchver}"
           if [[ ! -f "$kernel_details" ]]; then
             echo "::error::Kernel details file not found: ${kernel_details}"
@@ -59,40 +60,53 @@ jobs:
 
           kernel_suffix="$(awk -v key="LINUX_VERSION-${patchver}" '$1 == key && $2 == "=" {print $3; exit}' "$kernel_details")"
           if [[ -z "$kernel_suffix" ]]; then
-            echo "::error::Unable to resolve Linux kernel version for patch series ${patchver} from ${kernel_details}"
+            echo "::error::Unable to resolve Linux kernel version for patch series ${patchver}"
             exit 1
           fi
 
           kernel_version="${patchver}${kernel_suffix}"
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          echo "kernel_version=$kernel_version" >> "$GITHUB_OUTPUT"
-          echo "OpenWrt ref: $REPO_BRANCH"
-          echo "x86 KERNEL_PATCHVER: $patchver"
-          echo "Linux kernel version: $kernel_version"
-          echo "Commit: $commit"
+          patch_manifest=".github/snapshot-patches.txt"
+          if [[ ! -f "$patch_manifest" ]]; then
+            echo "::error::Missing pinned PR manifest: $patch_manifest"
+            exit 1
+          fi
+          patch_digest="$(sha256sum "$patch_manifest" | awk '{print $1}')"
+          cache_key="snapshot-success-${commit}-${patch_digest}"
 
-      - name: Compare upstream kernel version
+          {
+            echo "commit=$commit"
+            echo "kernel_version=$kernel_version"
+            echo "patch_digest=$patch_digest"
+            echo "cache_key=$cache_key"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Upstream branch: $REPO_BRANCH"
+          echo "Upstream commit: $commit"
+          echo "Linux kernel version (informational): $kernel_version"
+          echo "Pinned PR manifest SHA256: $patch_digest"
+          echo "Successful-build cache key: $cache_key"
+
+      - name: Check successful-build marker
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
-          path: .kernelVersion
-          key: openwrt-x86_64-kernel-${{ steps.upstream.outputs.kernel_version }}
-
-      - name: Save new kernel version
-        if: steps.cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          printf '%s\n' "${{ steps.upstream.outputs.kernel_version }}" > .kernelVersion
+          path: .snapshot-build-success
+          key: ${{ steps.upstream.outputs.cache_key }}
 
       - name: Trigger Build SNAPSHOT
         if: steps.cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SOURCE_REF: ${{ steps.upstream.outputs.commit }}
+          PATCH_DIGEST: ${{ steps.upstream.outputs.patch_digest }}
         shell: bash
         run: |
           set -euo pipefail
-          payload=$(jq -n --arg ref "main" --arg source_ref "$SOURCE_REF" '{ref: $ref, inputs: {source_ref: $source_ref}}')
+          payload=$(jq -n \
+            --arg ref "main" \
+            --arg source_ref "$SOURCE_REF" \
+            --arg patch_digest "$PATCH_DIGEST" \
+            '{ref: $ref, inputs: {source_ref: $source_ref, patch_digest: $patch_digest}}')
           curl --fail --silent --show-error --max-time 20 -X POST \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
@@ -100,15 +114,20 @@ jobs:
             "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/build-snapshot.yml/dispatches" \
             -d "$payload"
 
+      - name: Report already-built commit
+        if: steps.cache.outputs.cache-hit == 'true'
+        run: |
+          echo "Upstream commit and pinned PR manifest already have a successful build."
+          echo "Commit: ${{ steps.upstream.outputs.commit }}"
+
       - name: Notify Telegram about upstream update
         if: steps.cache.outputs.cache-hit != 'true'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          OPENWRT_SERIES: "main"
           UPSTREAM_VERSION: ${{ steps.upstream.outputs.kernel_version }}
           UPSTREAM_COMMIT: ${{ steps.upstream.outputs.commit }}
-          SOURCE_BRANCH: "main"
+          PATCH_DIGEST: ${{ steps.upstream.outputs.patch_digest }}
         shell: bash
         run: |
           set -euo pipefail
@@ -117,14 +136,8 @@ jobs:
             exit 0
           fi
 
-          if [[ "$OPENWRT_SERIES" == "main" ]]; then
-            version_label="内核版本"
-          else
-            version_label="稳定版本"
-          fi
-
-          message=$(printf '🚀 OpenWrt 上游更新通知\n\n状态：已检测到更新并触发自动编译\n仓库：%s\n源码系列：%s\n%s：%s\n上游 Commit：%s\n配置分支：%s\n工作流：Update Checker SNAPSHOT\n运行编号：%s\n\n运行链接：%s' \
-            "openwrt/openwrt" "$OPENWRT_SERIES" "$version_label" "$UPSTREAM_VERSION" "$UPSTREAM_COMMIT" "$SOURCE_BRANCH" "$GITHUB_RUN_NUMBER" \
+          message=$(printf '🚀 OpenWrt SNAPSHOT 上游更新通知\n\n状态：已检测到尚未成功编译的上游 Commit，已触发构建\n仓库：openwrt/openwrt\n源码分支：main\n内核版本（参考）：%s\n上游 Commit：%s\n自定义 PR 清单 SHA256：%s\n配置分支：main\n工作流：Update Checker SNAPSHOT\n运行编号：%s\n\n运行链接：%s' \
+            "$UPSTREAM_VERSION" "$UPSTREAM_COMMIT" "$PATCH_DIGEST" "$GITHUB_RUN_NUMBER" \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
 
           payload=$(jq -n --arg chat_id "$TELEGRAM_CHAT_ID" --arg text "$message" \
