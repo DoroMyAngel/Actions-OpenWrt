@@ -201,13 +201,13 @@ jobs:
         {
           echo "## Firmware Information"
           echo
-          printf '%s\\n' "- OpenWrt 版本：$OPENWRT_VERSION"
-          printf '%s\\n' "- 内核版本：$FULL_KERNEL_VERSION"
-          printf '%s\\n' "- LuCI 版本：$LUCI_VERSION"
-          printf '%s\\n' "- 上游 Commit：$UPSTREAM_COMMIT"
-          printf '%s\\n' "- 自定义 PR Commits：$SNAPSHOT_PATCH_COMMITS"
-          printf '%s\\n' "- PR 清单 SHA256：$SNAPSHOT_PATCH_DIGEST"
-          printf '%s\\n' "- 配置分支：main"
+          printf '%s\n' "- OpenWrt 版本：$OPENWRT_VERSION"
+          printf '%s\n' "- 内核版本：$FULL_KERNEL_VERSION"
+          printf '%s\n' "- LuCI 版本：$LUCI_VERSION"
+          printf '%s\n' "- 上游 Commit：$UPSTREAM_COMMIT"
+          printf '%s\n' "- 自定义 PR Commits：$SNAPSHOT_PATCH_COMMITS"
+          printf '%s\n' "- PR 清单 SHA256：$SNAPSHOT_PATCH_DIGEST"
+          printf '%s\n' "- 配置分支：main"
         } > release.txt
         echo "status=success" >> "$GITHUB_OUTPUT"
 
