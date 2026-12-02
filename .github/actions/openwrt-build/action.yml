@@ -195,20 +195,35 @@ runs:
       shell: bash
       env:
         FIRMWARE_VARIANT: ${{ inputs.variant }}
+        FILES_VERSION_DIR: ${{ inputs.files_version_dir }}
         PACKAGE_COMMON_DIR: ${{ inputs.package_common_dir }}
       working-directory: openwrt
       run: |
         set -euo pipefail
         set -x
+        case "$FIRMWARE_VARIANT" in
+          snapshot)
+            passwall_feed_base='https://sourceforge.net/projects/openwrt-passwall-build/files/snapshots/packages/x86_64'
+            expected_overlay="files/snapshot/etc/apk/repositories.d/passwall.list"
+            ;;
+          25.12)
+            passwall_feed_base='https://sourceforge.net/projects/openwrt-passwall-build/files/releases/packages-25.12/x86_64'
+            expected_overlay="files/25.12/etc/apk/repositories.d/passwall.list"
+            ;;
+          *)
+            echo "ERROR: unsupported firmware variant: $FIRMWARE_VARIANT" >&2
+            exit 1
+            ;;
+        esac
+        test "$FILES_VERSION_DIR/etc/apk/repositories.d/passwall.list" = "$expected_overlay"
+        test -f "$GITHUB_WORKSPACE/$expected_overlay"
         test -f files/etc/apk/repositories.d/passwall.list
-        if [[ "$FIRMWARE_VARIANT" == "snapshot" ]]; then
-          passwall_feed_base='https://sourceforge.net/projects/openwrt-passwall-build/files/snapshots/packages/x86_64'
-        else
-          passwall_feed_base='https://sourceforge.net/projects/openwrt-passwall-build/files/releases/packages-25.12/x86_64'
-        fi
+        cmp -s "$GITHUB_WORKSPACE/$expected_overlay" files/etc/apk/repositories.d/passwall.list
         for feed in passwall2 passwall_packages passwall_luci; do
+          grep -Fxq "${passwall_feed_base}/${feed}/packages.adb" "$GITHUB_WORKSPACE/$expected_overlay"
           grep -Fxq "${passwall_feed_base}/${feed}/packages.adb" files/etc/apk/repositories.d/passwall.list
         done
+        test "$(grep -c '^https://sourceforge.net/projects/openwrt-passwall-build/' "$GITHUB_WORKSPACE/$expected_overlay")" -eq 3
         test "$(grep -c '^https://sourceforge.net/projects/openwrt-passwall-build/' files/etc/apk/repositories.d/passwall.list)" -eq 3
         test -f files/etc/apk/keys/openwrt-passwall-build.pem
         make defconfig
