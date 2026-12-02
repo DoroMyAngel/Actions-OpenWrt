@@ -201,9 +201,14 @@ runs:
         set -euo pipefail
         set -x
         test -f files/etc/apk/repositories.d/passwall.list
-        grep -Fxq 'https://sourceforge.net/projects/openwrt-passwall-build/files/releases/packages-25.12/x86_64/passwall2/packages.adb' files/etc/apk/repositories.d/passwall.list
-        grep -Fxq 'https://sourceforge.net/projects/openwrt-passwall-build/files/releases/packages-25.12/x86_64/passwall_packages/packages.adb' files/etc/apk/repositories.d/passwall.list
-        grep -Fxq 'https://sourceforge.net/projects/openwrt-passwall-build/files/releases/packages-25.12/x86_64/passwall_luci/packages.adb' files/etc/apk/repositories.d/passwall.list
+        if [[ "$FIRMWARE_VARIANT" == "snapshot" ]]; then
+          passwall_feed_base='https://sourceforge.net/projects/openwrt-passwall-build/files/snapshots/packages/x86_64'
+        else
+          passwall_feed_base='https://sourceforge.net/projects/openwrt-passwall-build/files/releases/packages-25.12/x86_64'
+        fi
+        for feed in passwall2 passwall_packages passwall_luci; do
+          grep -Fxq "${passwall_feed_base}/${feed}/packages.adb" files/etc/apk/repositories.d/passwall.list
+        done
         test "$(grep -c '^https://sourceforge.net/projects/openwrt-passwall-build/' files/etc/apk/repositories.d/passwall.list)" -eq 3
         test -f files/etc/apk/keys/openwrt-passwall-build.pem
         make defconfig
