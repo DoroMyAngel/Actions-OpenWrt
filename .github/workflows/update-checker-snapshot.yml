@@ -92,7 +92,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          payload=$(jq -n --arg ref "unified-build" --arg source_ref "$SOURCE_REF" '{ref: $ref, inputs: {source_ref: $source_ref}}')
+          payload=$(jq -n --arg ref "main" --arg source_ref "$SOURCE_REF" '{ref: $ref, inputs: {source_ref: $source_ref}}')
           curl --fail --silent --show-error --max-time 20 -X POST \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
