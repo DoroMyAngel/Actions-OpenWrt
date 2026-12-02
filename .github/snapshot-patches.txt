@@ -1,0 +1,4 @@
+# One pinned PR commit per line:
+# <https clone URL> <full 40-character commit SHA> [description]
+# Keep commits in dependency/application order. Do not use a moving branch name.
+https://github.com/mmmorks/openwrt.git fefa3894a4df1eff67f04a2e17216182cacbdc7e PR-27078-apk-libuclient-fixes
