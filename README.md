@@ -73,7 +73,7 @@ scripts/
 
 ## 自动检查的运行条件
 
-GitHub Actions 的 `schedule` 以及 `workflow_dispatch` 都要求工作流文件存在于仓库默认分支。当前仓库默认分支仍是 `main`，而本次四个新工作流只存在于 `main`，因此它们目前尚不能通过 Actions 页面正常手动触发，也不会定时运行。要启用这套新工作流，需要将 `main` 设置为仓库默认分支；这属于仓库设置变更，本次没有擅自执行。设置后，两个 Checker 才能按计划独立运行，并 dispatch 对应 Builder。
+GitHub Actions 的 `schedule` 以及 `workflow_dispatch` 都要求工作流文件存在于仓库默认分支。当前仓库默认分支为 `main`，四个 Builder/Checker 工作流现已包含在 `main` 中，因此可以通过 Actions 页面手动触发，并按各自的 schedule 定时运行。两个 Checker 会分别 dispatch 对应的 Builder。
 
 ## Release 命名空间
 
