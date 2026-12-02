@@ -7,6 +7,20 @@
 #
 set -euo pipefail
 
+# Use the SNAPSHOT PassWall package feeds in SNAPSHOT firmware only.
+# Keep the shared repositories.d file on the 25.12 feeds for the 25.12 build.
+PASSWALL_REPOSITORY_FILE="files/common/etc/apk/repositories.d/passwall.list"
+if [ -f "$PASSWALL_REPOSITORY_FILE" ]; then
+    sed -i 's#files/releases/packages-25\.12/x86_64/#files/snapshots/packages/x86_64/#' "$PASSWALL_REPOSITORY_FILE"
+    grep -qF 'https://sourceforge.net/projects/openwrt-passwall-build/files/snapshots/packages/x86_64/passwall2/packages.adb' "$PASSWALL_REPOSITORY_FILE"
+    grep -qF 'https://sourceforge.net/projects/openwrt-passwall-build/files/snapshots/packages/x86_64/passwall_packages/packages.adb' "$PASSWALL_REPOSITORY_FILE"
+    grep -qF 'https://sourceforge.net/projects/openwrt-passwall-build/files/snapshots/packages/x86_64/passwall_luci/packages.adb' "$PASSWALL_REPOSITORY_FILE"
+    echo "Configured SNAPSHOT PassWall APK repositories."
+else
+    echo "ERROR: $PASSWALL_REPOSITORY_FILE not found." >&2
+    exit 1
+fi
+
 # Apply SONiC Fullcone patches after the official feeds are installed.
 SONIC_INSTALLER_URL="https://raw.githubusercontent.com/mufeng05/openwrt-sonic-fullcone/master/add_sonic_fullcone.sh"
 curl -fsSL "${SONIC_INSTALLER_URL}" -o /tmp/add_sonic_fullcone.sh
