@@ -77,7 +77,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          payload=$(jq -n --arg ref "unified-build" --arg source_ref "$SOURCE_REF" \
+          payload=$(jq -n --arg ref "main" --arg source_ref "$SOURCE_REF" \
             '{ref: $ref, inputs: {source_ref: $source_ref}}')
           curl --fail --silent --show-error --max-time 20 \
             -X POST \
@@ -95,7 +95,7 @@ jobs:
           OPENWRT_SERIES: "25.12"
           UPSTREAM_VERSION: ${{ steps.upstream.outputs.stable_tag }}
           UPSTREAM_COMMIT: ${{ steps.upstream.outputs.commit }}
-          SOURCE_BRANCH: "unified-build"
+          SOURCE_BRANCH: "main"
         shell: bash
         run: |
           set -euo pipefail
