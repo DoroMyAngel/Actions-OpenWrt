@@ -117,12 +117,21 @@ jobs:
           fi
 
           echo "Fetching pinned PR commit $commit_sha from $remote_url"
-          git fetch --no-tags --depth=1 "$remote_url" "$commit_sha"
+          # Fetch the pinned commit and its parent. A depth-1 fetch hides the
+          # parent from Git's revision walk, which can make cherry-pick treat
+          # the commit like a root commit and attempt to add the whole tree.
+          git fetch --no-tags --depth=2 "$remote_url" "$commit_sha"
           fetched_commit="$(git rev-parse FETCH_HEAD)"
           if [[ "$fetched_commit" != "$commit_sha" ]]; then
             echo "::error::Fetched commit does not match the pinned SHA."
             echo "Expected: $commit_sha"
             echo "Fetched:  $fetched_commit"
+            exit 1
+          fi
+
+          # Fail clearly rather than cherry-picking if the parent is unavailable.
+          if ! git cat-file -e "${commit_sha}^" 2>/dev/null; then
+            echo "::error::Parent commit is missing for pinned PR commit: $commit_sha"
             exit 1
           fi
 
