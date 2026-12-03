@@ -2,3 +2,6 @@
 # The official feeds.conf.default from the freshly cloned OpenWrt main tree is retained.
 src-git passwall2 https://github.com/Openwrt-Passwall/openwrt-passwall2.git
 src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git
+
+# Lucky core and LuCI application.
+src-git lucky https://github.com/gdy666/luci-app-lucky.git
