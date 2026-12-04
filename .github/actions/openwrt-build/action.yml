@@ -271,12 +271,12 @@ runs:
           test -f package/libs/libnftnl/patches/001-libnftnl-add-fullcone-expression-support.patch
           test -f package/network/utils/nftables/patches/002-nftables-add-fullcone-expression-support.patch
           grep -q '^CONFIG_KERNEL_XDP_SOCKETS=y' .config
-          required_packages=(luci-app-passwall2 sing-box xray-core hysteria miniupnpd-nftables docker dockerd docker-compose luci-app-dockerman cloudflared luci-app-cloudflared ddns-scripts-cloudflare luci-app-ddns acme-acmesh acme-acmesh-dnsapi luci-app-acme frpc luci-app-frpc zerotier netdata nlbwmon luci-app-nlbwmon iperf3-ssl tcpdump nmap bind-host smartmontools ethtool-full kmod-sched-cake luci-theme-argon luci-app-wechatpush luci-app-wol etherwake vlmcsd qemu-ga procps-ng-watch rclone luci-app-ttyd luci-i18n-ttyd-zh-cn kmod-fuse kmod-macvlan kmod-netlink-diag)
+          required_packages=(luci-app-passwall2 sing-box xray-core hysteria miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn lucky luci-app-lucky luci-i18n-lucky-zh-cn docker dockerd docker-compose luci-app-dockerman cloudflared luci-app-cloudflared ddns-scripts-cloudflare luci-app-ddns frpc luci-app-frpc zerotier netdata nlbwmon luci-app-nlbwmon iperf3-ssl tcpdump nmap bind-host smartmontools ethtool-full kmod-sched-cake luci-theme-argon luci-app-wechatpush luci-app-wol etherwake vlmcsd qemu-ga procps-ng-watch rclone luci-app-ttyd luci-i18n-ttyd-zh-cn kmod-fuse kmod-macvlan kmod-netlink-diag)
         else
           test ! -e files/etc/uci-defaults/zz-tcp-cca
           test ! -e files/etc/init.d/tcp-cca
           grep -q '^CONFIG_PACKAGE_kmod-nft-offload=y' .config
-          required_packages=(luci-app-passwall2 sing-box xray-core hysteria miniupnpd-nftables docker dockerd docker-compose luci-app-dockerman cloudflared luci-app-cloudflared ddns-scripts-cloudflare luci-app-ddns acme-acmesh acme-acmesh-dnsapi luci-app-acme frpc luci-app-frpc zerotier netdata nlbwmon luci-app-nlbwmon iperf3-ssl tcpdump nmap bind-host smartmontools ethtool-full kmod-sched-cake kmod-netlink-diag luci-theme-argon luci-app-wechatpush luci-app-wol etherwake vlmcsd qemu-ga)
+          required_packages=(luci-app-passwall2 sing-box xray-core hysteria miniupnpd-nftables docker dockerd docker-compose luci-app-dockerman cloudflared luci-app-cloudflared ddns-scripts-cloudflare luci-app-ddns frpc luci-app-frpc zerotier netdata nlbwmon luci-app-nlbwmon iperf3-ssl tcpdump nmap bind-host smartmontools ethtool-full kmod-sched-cake kmod-netlink-diag luci-theme-argon luci-app-wechatpush luci-app-wol etherwake vlmcsd qemu-ga)
         fi
         for pkg in "${required_packages[@]}"; do
           grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || { echo "ERROR: requested package not selected: ${pkg}"; exit 1; }
