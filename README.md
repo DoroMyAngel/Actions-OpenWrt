@@ -74,13 +74,14 @@ SNAPSHOT 不再仅依赖内核版本变化判断是否需要编译，而是以�
 | 分类 | 集成组件 |
 |---|---|
 | 代理与规则 | PassWall2、sing-box、Xray、Hysteria、geoview、TCPing、V2Ray GeoIP / GeoSite |
-| UPnP | miniupnpd-nftables（UPnP IGD / NAT-PMP） |
+| UPnP | miniupnpd-nftables（UPnP IGD / NAT-PMP）、luci-app-upnp 及简体中文翻译 |
 | 容器 | Docker、Docker Compose、Dockerman |
 | 远程接入与内网穿透 | Cloudflared、FRP、ZeroTier |
-| DDNS 与证书 | DDNS（Cloudflare）、ACME |
+| DDNS | DDNS（Cloudflare） |
 | 监控 | Netdata、nlbwmon |
 | 网络工具 | iperf3、tcpdump、nmap、bind-host、smartmontools、ethtool、curl、wget、ip-full、tc-full |
 | LuCI 与系统工具 | Argon、微信推送、ttyd、WOL、QEMU Guest Agent、procps-ng、procps-ng-watch、rclone |
+| 动态端口映射 | [Lucky](https://github.com/gdy666/luci-app-lucky)（核心程序、LuCI 管理界面及简体中文翻译） |
 | KMS | vlmcsd 主程序 |
 
 微信推送启用本机硬盘信息检测和远程宿主机信息检测，不启用流量统计。vlmcsd 仅编译主程序，不编译 LuCI 管理界面或其中文包。选定的 LuCI 应用包含相应简体中文翻译包。
@@ -114,14 +115,14 @@ sysctl -w net.ipv4.tcp_congestion_control=bbr
 ### SNAPSHOT
 
 - OpenWrt 官方 feeds 使用本次检出的官方 `main` 源码树自带配置。
-- [PassWall2](https://github.com/Openwrt-Passwall/openwrt-passwall2) 和 [PassWall packages](https://github.com/Openwrt-Passwall/openwrt-passwall-packages) 使用本仓库配置的独立 feeds。
+- [PassWall2](https://github.com/Openwrt-Passwall/openwrt-passwall2)、[PassWall packages](https://github.com/Openwrt-Passwall/openwrt-passwall-packages) 和 [Lucky](https://github.com/gdy666/luci-app-lucky) 使用本仓库配置的独立 feeds。
 - SNAPSHOT 专属 DIY 脚本在 feeds 安装后应用 SONiC Fullcone 补丁。
 - 固定 PR 补丁由 `.github/snapshot-patches.txt` 管理，具体 Commit 及摘要以该文件和每次构建日志为准。
 
 ### 25.12.x
 
 - 官方 packages、luci、routing、telephony feeds 跟随 OpenWrt `openwrt-25.12` 分支；video feed 使用其默认分支。
-- PassWall2 和 PassWall packages feeds 跟随上游 `main` 分支。
+- PassWall2、PassWall packages 和 Lucky feeds 跟随各自上游配置的分支。
 - 25.12.x 专属 DIY 脚本负责应用该版本所需的 SONiC Fullcone 补丁。
 
 ### 公共软件包与构建准备
