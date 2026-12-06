@@ -173,6 +173,40 @@ runs:
         ! sed -n '/define FeedSourcesAppendOPKG/,/endef/p' include/feeds.mk | grep -Fq '$(filter passwall'
         "$GITHUB_WORKSPACE/$DIY_P2_SH"
 
+
+    - name: Install Honk Rust stable toolchain
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: "1.100.0"
+        target: x86_64-unknown-linux-musl
+
+    - name: Install Honk Rust nightly toolchain
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: "nightly-2026-10-20"
+        components: rust-src, llvm-tools
+
+    - name: Install Honk build dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update
+        sudo apt-get install -y clang llvm libbpf-dev pkg-config cmake libclang-dev zstd \\
+          build-essential bzip2 perl python3 rsync unzip git ca-certificates file
+
+    - name: Install pinned Honk bpf-linker
+      shell: bash
+      run: |
+        set -euo pipefail
+        BPF_LINKER_VERSION="0.11.0"
+        BPF_LINKER_SHA256="10f62ba9ab7e544d538370552660efcb4f1a19153d5752bbf0f6b51f3bada450"
+        archive="$RUNNER_TEMP/bpf-linker.tar.zst"
+        curl -fsSL --retry 3 -o "$archive" "https://github.com/aya-rs/bpf-linker/releases/download/v$BPF_LINKER_VERSION/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
+        echo "$BPF_LINKER_SHA256  $archive" | sha256sum -c -
+        zstd -dc "$archive" | tar -xf - -C "$HOME/.cargo/bin"
+        "$HOME/.cargo/bin/bpf-linker" --version
+        echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
     - name: Add latest Loyalsoldier geo data
       shell: bash
       working-directory: openwrt
@@ -272,7 +306,7 @@ runs:
         # Pin the source to the release tag used by the upstream package feed.
         HONK_SRC_DIR="feeds/daeuniverse/honk/src"
         if [[ ! -d "$HONK_SRC_DIR/.git" ]]; then
-          git clone --depth 1 --branch v0.1.0-beta.7 https://github.com/daeuniverse/honk.git "$HONK_SRC_DIR"
+          git clone --branch v0.1.0-beta.7 https://github.com/daeuniverse/honk.git "$HONK_SRC_DIR"
         fi
         test -f "$HONK_SRC_DIR/Cargo.toml"
         test -f "$HONK_SRC_DIR/ci/fetch-doona.sh"
