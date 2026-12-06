@@ -255,6 +255,7 @@ jobs:
         OPENWRT_SERIES: "SNAPSHOT"
         SOURCE_VERSION: ${{ steps.clone.outputs.upstream_commit }}
         PATCH_COMMITS: ${{ steps.patches.outputs.patch_summary }}
+        FULL_KERNEL_VERSION: ${{ env.FULL_KERNEL_VERSION }}
       shell: bash
       run: |
         set -euo pipefail
