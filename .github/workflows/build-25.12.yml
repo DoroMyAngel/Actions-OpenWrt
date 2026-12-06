@@ -183,7 +183,7 @@ jobs:
 
         source_version="${SOURCE_VERSION:-未完成版本识别}"
         kernel_version="${FULL_KERNEL_VERSION:-未生成（编译失败或未识别）}"
-        message=$(printf '📦 OpenWrt 固件编译结果\n\n状态：%s\n仓库：%s\n源码系列：%s\\n内核版本：%s\n源码版本：%s\n配置分支：%s\n工作流：Build 25.12.x\n运行编号：%s\n\n运行链接：%s' \
+        message=$(printf '📦 OpenWrt 固件编译结果\n\n状态：%s\n仓库：%s\n源码系列：%s\n内核版本：%s\n源码版本：%s\n配置分支：%s\n工作流：Build 25.12.x\n运行编号：%s\n\n运行链接：%s' \
           "$status_text" "$GITHUB_REPOSITORY" "$OPENWRT_SERIES" "$kernel_version" "$source_version" "$GITHUB_REF_NAME" "$GITHUB_RUN_NUMBER" \
           "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
 
