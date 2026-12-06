@@ -262,6 +262,23 @@ runs:
         grep -q '^CONFIG_PACKAGE_kmod-tcp-bbr=y' .config
         grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config
         grep -q '^CONFIG_KERNEL_XDP_SOCKETS=y' .config
+        grep -q '^CONFIG_PACKAGE_vmlinux-btf-builtin=y' .config
+        grep -q '^CONFIG_PACKAGE_honk=y' .config
+        grep -q '^CONFIG_PACKAGE_luci-lib-daeuniverse=y' .config
+        grep -q '^CONFIG_PACKAGE_luci-app-honk=y' .config
+        grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config
+
+        # Honk's package Makefile expects its upstream source tree at honk/src.
+        # Pin the source to the release tag used by the upstream package feed.
+        HONK_SRC_DIR="feeds/daeuniverse/honk/src"
+        if [[ ! -d "$HONK_SRC_DIR/.git" ]]; then
+          git clone --depth 1 --branch v0.1.0-beta.7 https://github.com/daeuniverse/honk.git "$HONK_SRC_DIR"
+        fi
+        test -f "$HONK_SRC_DIR/Cargo.toml"
+        test -f "$HONK_SRC_DIR/ci/fetch-doona.sh"
+        grep -q '^PROVIDES:=@vmlinux-btf' feeds/daeuniverse/vmlinux-btf-builtin/Makefile
+        grep -q '^DEPENDS:=' feeds/daeuniverse/honk/Makefile
+        grep -q '+vmlinux-btf' feeds/daeuniverse/honk/Makefile
 
         if [[ "$FIRMWARE_VARIANT" == "snapshot" ]]; then
           grep -q "Netfilter flow offload support" feeds/luci/applications/luci-app-firewall/htdocs/luci-static/resources/view/firewall/zones.js
@@ -271,12 +288,12 @@ runs:
           test -f package/libs/libnftnl/patches/001-libnftnl-add-fullcone-expression-support.patch
           test -f package/network/utils/nftables/patches/002-nftables-add-fullcone-expression-support.patch
           grep -q '^CONFIG_KERNEL_XDP_SOCKETS=y' .config
-          required_packages=(luci-app-passwall2 sing-box xray-core hysteria miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn lucky luci-app-lucky luci-i18n-lucky-zh-cn docker dockerd docker-compose luci-app-dockerman cloudflared luci-app-cloudflared ddns-scripts-cloudflare luci-app-ddns frpc luci-app-frpc zerotier netdata nlbwmon luci-app-nlbwmon iperf3-ssl tcpdump nmap bind-host smartmontools ethtool-full kmod-sched-cake luci-theme-argon luci-app-wechatpush luci-app-wol etherwake vlmcsd qemu-ga procps-ng-watch rclone luci-app-ttyd luci-i18n-ttyd-zh-cn kmod-fuse kmod-macvlan kmod-netlink-diag)
+          required_packages=(vmlinux-btf-builtin honk luci-lib-daeuniverse luci-app-honk luci-app-passwall2 sing-box xray-core hysteria miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn lucky luci-app-lucky luci-i18n-lucky-zh-cn docker dockerd docker-compose luci-app-dockerman cloudflared luci-app-cloudflared ddns-scripts-cloudflare luci-app-ddns frpc luci-app-frpc zerotier netdata nlbwmon luci-app-nlbwmon iperf3-ssl tcpdump nmap bind-host smartmontools ethtool-full kmod-sched-cake luci-theme-argon luci-app-wechatpush luci-app-wol etherwake vlmcsd qemu-ga procps-ng-watch rclone luci-app-ttyd luci-i18n-ttyd-zh-cn kmod-fuse kmod-macvlan kmod-netlink-diag)
         else
           test ! -e files/etc/uci-defaults/zz-tcp-cca
           test ! -e files/etc/init.d/tcp-cca
           grep -q '^CONFIG_PACKAGE_kmod-nft-offload=y' .config
-          required_packages=(luci-app-passwall2 sing-box xray-core hysteria miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn lucky luci-app-lucky luci-i18n-lucky-zh-cn docker dockerd docker-compose luci-app-dockerman cloudflared luci-app-cloudflared ddns-scripts-cloudflare luci-app-ddns frpc luci-app-frpc zerotier netdata nlbwmon luci-app-nlbwmon iperf3-ssl tcpdump nmap bind-host smartmontools ethtool-full kmod-sched-cake kmod-netlink-diag luci-theme-argon luci-app-wechatpush luci-app-wol etherwake vlmcsd qemu-ga)
+          required_packages=(vmlinux-btf-builtin honk luci-lib-daeuniverse luci-app-honk luci-app-passwall2 sing-box xray-core hysteria miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn lucky luci-app-lucky luci-i18n-lucky-zh-cn docker dockerd docker-compose luci-app-dockerman cloudflared luci-app-cloudflared ddns-scripts-cloudflare luci-app-ddns frpc luci-app-frpc zerotier netdata nlbwmon luci-app-nlbwmon iperf3-ssl tcpdump nmap bind-host smartmontools ethtool-full kmod-sched-cake kmod-netlink-diag luci-theme-argon luci-app-wechatpush luci-app-wol etherwake vlmcsd qemu-ga)
         fi
         for pkg in "${required_packages[@]}"; do
           grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || { echo "ERROR: requested package not selected: ${pkg}"; exit 1; }
