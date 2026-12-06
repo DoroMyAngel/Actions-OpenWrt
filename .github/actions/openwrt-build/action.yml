@@ -191,7 +191,7 @@ runs:
       run: |
         set -euo pipefail
         sudo apt-get update
-        sudo apt-get install -y clang llvm libbpf-dev pkg-config cmake libclang-dev zstd \\
+        sudo apt-get install -y clang llvm libbpf-dev pkg-config cmake libclang-dev zstd \
           build-essential bzip2 perl python3 rsync unzip git ca-certificates file
 
     - name: Install pinned Honk bpf-linker
