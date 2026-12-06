@@ -153,7 +153,7 @@ runs:
         chmod +x "$DIY_P2_SH"
         cd openwrt
 
-        # Keep PassWall APK repositories separate from generated feed repositories.
+        # Keep externally hosted custom feeds out of the generated official OpenWrt repository list.
         python3 - <<'PY'
         from pathlib import Path
 
@@ -163,13 +163,13 @@ runs:
         end = content.index("endef", start)
         apk_block = content[start:end]
         old = '$(if $(CONFIG_FEED_$(feed)),' + ' ' + chr(92)
-        new = '$(if $(and $(CONFIG_FEED_$(feed)),$(if $(filter passwall2 passwall_packages passwall_luci,$(feed)),,y)),' + ' ' + chr(92)
+        new = '$(if $(and $(CONFIG_FEED_$(feed)),$(if $(filter passwall2 passwall_packages passwall_luci lucky daeuniverse,$(feed)),,y)),' + ' ' + chr(92)
         if apk_block.count(old) != 1:
             raise SystemExit("ERROR: expected exactly one feed condition in FeedSourcesAppendAPK")
         apk_block = apk_block.replace(old, new, 1)
         feeds.write_text(content[:start] + apk_block + content[end:])
         PY
-        grep -Fq '$(filter passwall2 passwall_packages passwall_luci,$(feed))' <(sed -n '/define FeedSourcesAppendAPK/,/endef/p' include/feeds.mk)
+        grep -Fq '$(filter passwall2 passwall_packages passwall_luci lucky daeuniverse,$(feed))' <(sed -n '/define FeedSourcesAppendAPK/,/endef/p' include/feeds.mk)
         ! sed -n '/define FeedSourcesAppendOPKG/,/endef/p' include/feeds.mk | grep -Fq '$(filter passwall'
         "$GITHUB_WORKSPACE/$DIY_P2_SH"
 
