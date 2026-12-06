@@ -165,6 +165,7 @@ jobs:
         BUILD_STATUS: ${{ job.status }}
         OPENWRT_SERIES: "25.12"
         SOURCE_VERSION: ${{ steps.source.outputs.source_ref }}
+        FULL_KERNEL_VERSION: ${{ env.FULL_KERNEL_VERSION }}
       shell: bash
       run: |
         set -euo pipefail
