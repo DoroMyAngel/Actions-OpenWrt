@@ -310,8 +310,8 @@ runs:
         fi
         test -f "$HONK_SRC_DIR/Cargo.toml"
         test -f "$HONK_SRC_DIR/ci/fetch-doona.sh"
-        grep -q '^PROVIDES:=@vmlinux-btf' feeds/daeuniverse/vmlinux-btf-builtin/Makefile
-        grep -q '^DEPENDS:=' feeds/daeuniverse/honk/Makefile
+        grep -Eq '^[[:space:]]*PROVIDES:=@vmlinux-btf' feeds/daeuniverse/vmlinux-btf-builtin/Makefile
+        grep -Eq '^[[:space:]]*DEPENDS:=' feeds/daeuniverse/honk/Makefile
         grep -q '+vmlinux-btf' feeds/daeuniverse/honk/Makefile
 
         if [[ "$FIRMWARE_VARIANT" == "snapshot" ]]; then
