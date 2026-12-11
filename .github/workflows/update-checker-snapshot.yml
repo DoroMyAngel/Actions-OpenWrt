@@ -71,7 +71,8 @@ jobs:
             exit 1
           fi
           patch_digest="$(sha256sum "$patch_manifest" | awk '{print $1}')"
-          cache_key="snapshot-success-${commit}-${patch_digest}"
+          # Automatic builds are keyed only by the upstream Linux kernel version.
+          cache_key="snapshot-success-${kernel_version}"
 
           {
             echo "commit=$commit"
