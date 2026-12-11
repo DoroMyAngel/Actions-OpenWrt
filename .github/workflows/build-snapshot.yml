@@ -80,7 +80,27 @@ jobs:
         git -C openwrt checkout --detach FETCH_HEAD
         upstream_commit="$(git -C openwrt rev-parse HEAD)"
         echo "upstream_commit=$upstream_commit" >> "$GITHUB_OUTPUT"
+
+        # Resolve the exact Linux kernel version from the checked-out upstream source.
+        patchver="$(sed -nE 's/^[[:space:]]*KERNEL_PATCHVER[[:space:]]*[:?+]?=[[:space:]]*([^[:space:]#]+).*/\1/p' openwrt/target/linux/x86/Makefile | head -n1)"
+        if [[ -z "$patchver" ]]; then
+          echo "::error::Unable to determine KERNEL_PATCHVER from target/linux/x86/Makefile"
+          exit 1
+        fi
+        kernel_details="openwrt/target/linux/generic/kernel-${patchver}"
+        if [[ ! -f "$kernel_details" ]]; then
+          echo "::error::Kernel details file not found: ${kernel_details}"
+          exit 1
+        fi
+        kernel_suffix="$(awk -v key="LINUX_VERSION-${patchver}" '$1 == key && $2 == "=" {print $3; exit}' "$kernel_details")"
+        if [[ -z "$kernel_suffix" ]]; then
+          echo "::error::Unable to resolve Linux kernel version for patch series ${patchver}"
+          exit 1
+        fi
+        upstream_kernel_version="${patchver}${kernel_suffix}"
+        echo "upstream_kernel_version=$upstream_kernel_version" >> "$GITHUB_OUTPUT"
         echo "Checked out OpenWrt upstream commit: $upstream_commit"
+        echo "Upstream Linux kernel version: $upstream_kernel_version"
         ln -sf /workdir/openwrt "$GITHUB_WORKSPACE/openwrt"
 
     - name: Apply pinned SNAPSHOT PR commits
@@ -89,6 +109,7 @@ jobs:
       env:
         EXPECTED_PATCH_DIGEST: ${{ inputs.patch_digest }}
         UPSTREAM_COMMIT: ${{ steps.clone.outputs.upstream_commit }}
+        UPSTREAM_KERNEL_VERSION: ${{ steps.clone.outputs.upstream_kernel_version }}
       shell: bash
       run: |
         set -euo pipefail
@@ -140,13 +161,14 @@ jobs:
           echo "Applied: $commit_sha ${description:-}"
         done < "$manifest"
 
-        cache_key="snapshot-success-${UPSTREAM_COMMIT}-${patch_digest}"
+        cache_key="snapshot-success-${UPSTREAM_KERNEL_VERSION}"
         echo "patch_digest=$patch_digest" >> "$GITHUB_OUTPUT"
         echo "cache_key=$cache_key" >> "$GITHUB_OUTPUT"
         echo "patch_summary=$patch_summary" >> "$GITHUB_OUTPUT"
         echo "SNAPSHOT_PATCH_DIGEST=$patch_digest" >> "$GITHUB_ENV"
         echo "SNAPSHOT_PATCH_COMMITS=${patch_summary:-none}" >> "$GITHUB_ENV"
         echo "UPSTREAM_COMMIT=$UPSTREAM_COMMIT" >> "$GITHUB_ENV"
+        echo "UPSTREAM_KERNEL_VERSION=$UPSTREAM_KERNEL_VERSION" >> "$GITHUB_ENV"
         echo "Final source commit after cherry-picks: $(git rev-parse HEAD)"
 
     - name: Run shared OpenWrt build core
@@ -236,6 +258,7 @@ jobs:
         mkdir -p .snapshot-build-success
         {
           echo "upstream_commit=$UPSTREAM_COMMIT"
+          echo "upstream_kernel_version=$UPSTREAM_KERNEL_VERSION"
           echo "patch_digest=$SNAPSHOT_PATCH_DIGEST"
           echo "patch_commits=$SNAPSHOT_PATCH_COMMITS"
           echo "completed_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
