@@ -161,6 +161,36 @@ jobs:
           echo "Applied: $commit_sha ${description:-}"
         done < "$manifest"
 
+        # The pinned APK libuclient fix was authored against a newer 0101
+        # patch context (uloop_run_timeout), while this upstream baseline uses
+        # uloop_run. Adapt only that context line so the final hunk applies;
+        # preserve all functional changes in the pinned 0102 patch.
+        apk_patch="package/system/apk/patches/0102-io-libuclient-fix-a-crash-on-Connection-close-and-redirects.patch"
+        if [[ -f "$apk_patch" ]]; then
+          python3 - "$apk_patch" <<'PY'
+        from pathlib import Path
+        import sys
+
+        patch = Path(sys.argv[1])
+        content = patch.read_text()
+        old = "\t\tret = uloop_run_timeout(1000);"
+        new = "\t\tret = uloop_run();"
+        count = content.count(old)
+        if count != 1:
+            raise SystemExit(
+                f"ERROR: expected exactly one APK patch timeout context to adapt; found {count}"
+            )
+        updated = content.replace(old, new, 1)
+        if old in updated or updated.count(new) != 1:
+            raise SystemExit("ERROR: APK patch context adaptation verification failed")
+        patch.write_text(updated)
+        print(f"Adapted {patch}: uloop_run_timeout(1000) -> uloop_run()")
+        PY
+        else
+          echo "::error::Pinned APK libuclient patch is missing: $apk_patch"
+          exit 1
+        fi
+
         cache_key="snapshot-success-${UPSTREAM_KERNEL_VERSION}"
         echo "patch_digest=$patch_digest" >> "$GITHUB_OUTPUT"
         echo "cache_key=$cache_key" >> "$GITHUB_OUTPUT"
