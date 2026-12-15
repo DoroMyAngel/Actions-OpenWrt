@@ -147,6 +147,7 @@ runs:
         FILES_VERSION_DIR: ${{ inputs.files_version_dir }}
         PACKAGE_COMMON_DIR: ${{ inputs.package_common_dir }}
         CONFIG_FILE: config/.config
+        FIRMWARE_VARIANT: ${{ inputs.variant }}
       run: |
         set -euo pipefail
         bash "$GITHUB_WORKSPACE/scripts/common/prepare-build.sh"
@@ -154,7 +155,7 @@ runs:
         # QoSify's LuCI application and its Chinese translation are not available
         # in the official OpenWrt 25.12 LuCI feed. Keep the QoSify daemon and
         # kernel dependencies, but remove these Snapshot-only UI selections.
-        if [[ "${{ inputs.variant }}" == "25.12" ]]; then
+        if [[ "$FIRMWARE_VARIANT" == "25.12" ]]; then
           python3 - <<'PY'
         from pathlib import Path
 
@@ -171,7 +172,7 @@ runs:
                     f"ERROR: expected exactly one {entry} in shared config; found {count}"
                 )
         updated = [line for line in lines if line not in snapshot_only]
-        config.write_text("\\n".join(updated) + "\\n")
+        config.write_text("\n".join(updated) + "\n")
         remaining = set(config.read_text().splitlines()) & snapshot_only
         if remaining:
             raise SystemExit(f"ERROR: Snapshot-only QoSify UI selections remain: {sorted(remaining)}")
