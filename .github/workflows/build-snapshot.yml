@@ -182,7 +182,7 @@ jobs:
 
         test -f "$source_patch"
         test -f "$local_patch"
-        grep -Fq 'libapk/io_url_libuclient_spec.c' "$source_patch"
+        grep -Fq 'src/io_url_libuclient_spec.c' "$source_patch"
         grep -Fq 'ret = uloop_run();' "$source_patch"
         grep -Fq 'uclient_get_header(cl, "location")' "$local_patch"
         grep -Fq 's->done' "$local_patch"
@@ -210,7 +210,7 @@ jobs:
         print(f"Bumped apk PKG_RELEASE: {old_release} -> {new_release}")
         PY
 
-        echo "Installed $target_patch for the current OpenWrt libapk/ source layout."
+        echo "Installed $target_patch for the current OpenWrt src/ source layout."
         sha256sum "$target_patch"
 
     - name: Run shared OpenWrt build core
