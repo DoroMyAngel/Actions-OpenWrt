@@ -70,7 +70,7 @@ jobs:
             echo "::error::Missing pinned PR manifest: $patch_manifest"
             exit 1
           fi
-          patch_digest="$(sha256sum "$patch_manifest" "patches/snapshot/0102-apk-libuclient-redirects.patch" | sha256sum | awk '{print $1}')"
+          patch_digest="$(cat "$patch_manifest" "patches/snapshot/0102-apk-libuclient-redirects.patch" | sha256sum | awk '{print $1}')"
           # Automatic builds are keyed only by the upstream Linux kernel version.
           cache_key="snapshot-success-${kernel_version}"
 
