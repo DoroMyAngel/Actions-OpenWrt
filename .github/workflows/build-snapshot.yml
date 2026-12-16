@@ -22,7 +22,7 @@ on:
         type: string
         default: "main"
       patch_digest:
-        description: "Expected SHA256 of .github/snapshot-patches.txt (set by the checker)"
+        description: "Expected SHA256 of the Snapshot patch set (set by the checker)"
         required: false
         type: string
         default: ""
@@ -116,7 +116,7 @@ jobs:
         manifest="$GITHUB_WORKSPACE/.github/snapshot-patches.txt"
         test -f "$manifest"
 
-        patch_digest="$(sha256sum "$manifest" | awk '{print $1}')"
+        patch_digest="$(sha256sum "$manifest" "$GITHUB_WORKSPACE/patches/snapshot/0102-apk-libuclient-redirects.patch" | sha256sum | awk '{print $1}')"
         if [[ -n "$EXPECTED_PATCH_DIGEST" && "$patch_digest" != "$EXPECTED_PATCH_DIGEST" ]]; then
           echo "::error::Pinned PR manifest changed after the checker ran."
           echo "Expected: $EXPECTED_PATCH_DIGEST"
@@ -250,7 +250,7 @@ jobs:
           printf '%s\n' "- LuCI 版本：$LUCI_VERSION"
           printf '%s\n' "- 上游 Commit：$UPSTREAM_COMMIT"
           printf '%s\n' "- 自定义补丁：$SNAPSHOT_PATCH_COMMITS"
-          printf '%s\n' "- PR 清单 SHA256：$SNAPSHOT_PATCH_DIGEST"
+          printf '%s\n' "- 自定义补丁集 SHA256：$SNAPSHOT_PATCH_DIGEST"
           printf '%s\n' "- 配置分支：main"
         } > release.txt
         echo "status=success" >> "$GITHUB_OUTPUT"
