@@ -70,7 +70,7 @@ jobs:
             echo "::error::Missing pinned PR manifest: $patch_manifest"
             exit 1
           fi
-          patch_digest="$(sha256sum "$patch_manifest" | awk '{print $1}')"
+          patch_digest="$(sha256sum "$patch_manifest" "patches/snapshot/0102-apk-libuclient-redirects.patch" | sha256sum | awk '{print $1}')"
           # Automatic builds are keyed only by the upstream Linux kernel version.
           cache_key="snapshot-success-${kernel_version}"
 
@@ -84,7 +84,7 @@ jobs:
           echo "Upstream branch: $REPO_BRANCH"
           echo "Upstream commit: $commit"
           echo "Linux kernel version (informational): $kernel_version"
-          echo "Pinned PR manifest SHA256: $patch_digest"
+          echo "Snapshot patch set SHA256: $patch_digest"
           echo "Successful-build cache key: $cache_key"
 
       - name: Check successful-build marker
@@ -137,7 +137,7 @@ jobs:
             exit 0
           fi
 
-          message=$(printf '🚀 OpenWrt SNAPSHOT 上游更新通知\n\n状态：已检测到尚未成功编译的上游 Commit，已触发构建\n仓库：openwrt/openwrt\n源码分支：main\n内核版本（参考）：%s\n上游 Commit：%s\n自定义 PR 清单 SHA256：%s\n配置分支：main\n工作流：Update Checker SNAPSHOT\n运行编号：%s\n\n运行链接：%s' \
+          message=$(printf '🚀 OpenWrt SNAPSHOT 上游更新通知\n\n状态：已检测到尚未成功编译的上游 Commit，已触发构建\n仓库：openwrt/openwrt\n源码分支：main\n内核版本（参考）：%s\n上游 Commit：%s\n自定义补丁集 SHA256：%s\n配置分支：main\n工作流：Update Checker SNAPSHOT\n运行编号：%s\n\n运行链接：%s' \
             "$UPSTREAM_VERSION" "$UPSTREAM_COMMIT" "$PATCH_DIGEST" "$GITHUB_RUN_NUMBER" \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
 
