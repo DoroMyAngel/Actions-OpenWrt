@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Actions-OpenWrt <actions@github.com>
+Date: Thu, 17 Dec 2026 00:00:00 +0800
+Subject: [PATCH] apk: fix libuclient redirects and Connection: close handling
+
+Fix the pending libuclient URL backend in OpenWrt's APK package.
+
+- Look up the lower-case "location" response header used by uclient.
+- Report only permanent redirects (301 and 308).
+- Check the completed state before querying pending bytes, because
+  Connection: close may already have freed the underlying ustream.
+
+This patch is adapted to the current OpenWrt source layout
+(libapk/io_url_libuclient_spec.c) and current uloop_run() implementation.
+
+---
+ libapk/io_url_libuclient_spec.c | 21 +++++++++++++++------
+ 1 file changed, 15 insertions(+), 6 deletions(-)
+
+--- a/libapk/io_url_libuclient_spec.c
++++ b/libapk/io_url_libuclient_spec.c
+@@ -155,11 +155,13 @@ static int uclient_handle_redirect(struct uclient *cl)
+ {
++	int code = cl->status_code;
+ 	const char *location;
+ 	char *url;
+ 	int ret;
+ 
+-	location = uclient_get_header(cl, "Location");
++	/* uclient stores response header names in lower case */
++	location = uclient_get_header(cl, "location");
+ 	if (!location)
+ 		return -EIO;
+ 
+@@ -178,14 +180,15 @@ static int uclient_handle_redirect(struct uclient *cl)
+ 	if (ret <= 0)
+ 		return ret ? ret : -EINVAL;
+ 
+-	if (!redirect_callback)
++	/* as the libfetch backend: report only a permanent redirect */
++	if (!redirect_callback || (code != 301 && code != 308))
+ 		return 0;
+ 
+ 	url = uclient_url_string(cl->url);
+ 	if (!url)
+ 		return -ENOMEM;
+ 
+-	redirect_callback(cl->status_code, url);
++	redirect_callback(code, url);
+ 
+ 	free(url);
+ 	return 0;
+@@ -354,6 +357,15 @@ ssize_t uclient_stream_read(struct uclient_stream *s, void *buf, size_t size)
+ 		return 0;
+ 
+ 	while (!s->err) {
++		/*
++		 * data_eof only fires once the whole body has been read, and
++		 * on "Connection: close" uclient frees the connection's
++		 * ustream right after it: uclient_pending_bytes() must not be
++		 * called once we are done.
++		 */
++		if (s->done)
++			return 0;
++
+ 		pending = uclient_pending_bytes(s->cl, false);
+ 
+ 		if (pending > 0) {
