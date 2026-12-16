@@ -1,0 +1,179 @@
+name: Build SNAPSHOT apk-openssl
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "Exact OpenWrt upstream commit SHA used by the Snapshot firmware build"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-snapshot-apk-openssl
+  cancel-in-progress: false
+
+env:
+  REPO_URL: https://github.com/openwrt/openwrt
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout build configuration
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Validate source ref
+        env:
+          SOURCE_REF: ${{ inputs.source_ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$SOURCE_REF" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            echo "::error::Invalid source_ref: $SOURCE_REF"
+            exit 1
+          fi
+
+      - name: Initialize build environment
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          TZ: Asia/Shanghai
+        run: bash scripts/common/init-build-environment.sh
+
+      - name: Clone exact OpenWrt source
+        working-directory: /workdir
+        env:
+          SOURCE_REF: ${{ inputs.source_ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init openwrt
+          git -C openwrt remote add origin "$REPO_URL"
+          git -C openwrt fetch --depth=1 origin "$SOURCE_REF"
+          git -C openwrt checkout --detach FETCH_HEAD
+          upstream_commit="$(git -C openwrt rev-parse HEAD)"
+          echo "UPSTREAM_COMMIT=$upstream_commit" >> "$GITHUB_ENV"
+          ln -s /workdir/openwrt "$GITHUB_WORKSPACE/openwrt"
+          echo "Building against OpenWrt commit: $upstream_commit"
+
+      - name: Install local APK libuclient fix and bump package release
+        working-directory: openwrt
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_patch="package/system/apk/patches/0101-io-add-support-for-libuclient-io_url.patch"
+          local_patch="$GITHUB_WORKSPACE/patches/snapshot/0102-apk-libuclient-redirects.patch"
+          target_patch="package/system/apk/patches/0102-apk-libuclient-redirects.patch"
+
+          test -f "$source_patch"
+          test -f "$local_patch"
+          grep -Fq 'libapk/io_url_libuclient_spec.c' "$source_patch"
+          grep -Fq 'ret = uloop_run();' "$source_patch"
+          grep -Fq 'uclient_get_header(cl, "location")' "$local_patch"
+          grep -Fq 's->done' "$local_patch"
+          cp "$local_patch" "$target_patch"
+
+          python3 - package/system/apk/Makefile <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          makefile = Path(sys.argv[1])
+          content = makefile.read_text()
+          pattern = re.compile(r"(?m)^PKG_RELEASE:=(\d+)$")
+          matches = list(pattern.finditer(content))
+          if len(matches) != 1:
+              raise SystemExit(
+                  f"ERROR: expected one PKG_RELEASE in {makefile}; found {len(matches)}"
+              )
+          old_release = int(matches[0].group(1))
+          new_release = old_release + 1
+          makefile.write_text(
+              pattern.sub(f"PKG_RELEASE:={new_release}", content, count=1)
+          )
+          print(f"Bumped apk PKG_RELEASE: {old_release} -> {new_release}")
+          PY
+
+          echo "Installed patch:"
+          sha256sum "$target_patch"
+
+      - name: Configure minimal x86_64 build
+        working-directory: openwrt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > .config <<'EOF'
+          CONFIG_TARGET_x86=y
+          CONFIG_TARGET_x86_64=y
+          CONFIG_TARGET_x86_64_DEVICE_generic=y
+          CONFIG_PACKAGE_apk-openssl=y
+          # CONFIG_PACKAGE_apk-mbedtls is not set
+          EOF
+          make defconfig
+          grep -q '^CONFIG_TARGET_x86_64=y' .config
+          grep -q '^CONFIG_PACKAGE_apk-openssl=y' .config
+          ! grep -q '^CONFIG_PACKAGE_apk-mbedtls=y' .config
+          grep -E '^(CONFIG_TARGET_x86|CONFIG_TARGET_x86_64|CONFIG_PACKAGE_apk-(openssl|mbedtls))' .config
+
+      - name: Prepare APK package and verify patch application
+        working-directory: openwrt
+        shell: bash
+        run: |
+          set -euo pipefail
+          make package/system/apk/prepare V=s
+          prepared_source="$(find build_dir -type f -path '*/apk-*/libapk/io_url_libuclient_spec.c' -print -quit)"
+          if [[ -z "$prepared_source" ]]; then
+            echo "::error::Patched libapk source file was not found after package prepare"
+            find build_dir -path '*apk*' -maxdepth 6 -print | head -n 100
+            exit 1
+          fi
+          grep -Fq 'uclient_get_header(cl, "location")' "$prepared_source"
+          grep -Fq 'if (s->done)' "$prepared_source"
+          echo "Patch application verified in: $prepared_source"
+
+      - name: Compile apk-openssl
+        id: compile
+        working-directory: openwrt
+        shell: bash
+        run: |
+          set -euo pipefail
+          make -j"$(nproc)" package/system/apk/compile V=s || make -j1 package/system/apk/compile V=s
+          package_file="$(find bin/packages -type f -name 'apk-openssl_*.apk' -print -quit)"
+          if [[ -z "$package_file" || ! -s "$package_file" ]]; then
+            echo "::error::apk-openssl APK artifact was not produced"
+            find bin/packages -maxdepth 4 -type f -name '*apk*' -print || true
+            exit 1
+          fi
+          echo "PACKAGE_FILE=$package_file" >> "$GITHUB_ENV"
+          echo "Built package: $package_file"
+          sha256sum "$package_file"
+
+      - name: Upload apk-openssl package
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshot-apk-openssl-${{ github.run_number }}
+          path: |
+            ${{ env.PACKAGE_FILE }}
+            openwrt/bin/packages/x86_64/base/Packages.adb
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Report build information
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Snapshot apk-openssl build"
+            echo
+            echo "- Upstream commit: ${UPSTREAM_COMMIT:-not resolved}"
+            echo "- Patch: patches/snapshot/0102-apk-libuclient-redirects.patch"
+            echo "- Package release: incremented by one for this patched build"
+            echo "- Result: ${{ job.status }}"
+          } >> "$GITHUB_STEP_SUMMARY"
