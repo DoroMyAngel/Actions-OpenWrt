@@ -197,7 +197,7 @@ jobs:
 
         makefile = Path(sys.argv[1])
         content = makefile.read_text()
-        pattern = re.compile(r"(?m)^PKG_RELEASE:=(\\d+)$")
+        pattern = re.compile(r"(?m)^PKG_RELEASE:=(\d+)$")
         matches = list(pattern.finditer(content))
         if len(matches) != 1:
             raise SystemExit(
