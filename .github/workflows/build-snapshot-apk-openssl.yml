@@ -74,7 +74,7 @@ jobs:
 
           test -f "$source_patch"
           test -f "$local_patch"
-          grep -Fq 'libapk/io_url_libuclient_spec.c' "$source_patch"
+          grep -Fq 'src/io_url_libuclient_spec.c' "$source_patch"
           grep -Fq 'ret = uloop_run();' "$source_patch"
           grep -Fq 'uclient_get_header(cl, "location")' "$local_patch"
           grep -Fq 's->done' "$local_patch"
@@ -128,7 +128,7 @@ jobs:
         run: |
           set -euo pipefail
           make package/system/apk/prepare V=s
-          prepared_source="$(find build_dir -type f -path '*/apk-*/libapk/io_url_libuclient_spec.c' -print -quit)"
+          prepared_source="$(find build_dir -type f -path '*/apk-*/src/io_url_libuclient_spec.c' -print -quit)"
           if [[ -z "$prepared_source" ]]; then
             echo "::error::Patched libapk source file was not found after package prepare"
             find build_dir -path '*apk*' -maxdepth 6 -print | head -n 100
