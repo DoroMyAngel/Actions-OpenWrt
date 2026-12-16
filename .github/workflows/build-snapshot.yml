@@ -1,7 +1,7 @@
 #
 # https://github.com/P3TERX/Actions-OpenWrt
 #
-# Build OpenWrt SNAPSHOT from an exact upstream commit plus pinned PR commits.
+# Build OpenWrt SNAPSHOT from an exact upstream commit plus maintained local patches.
 #
 
 name: Build SNAPSHOT
@@ -187,6 +187,28 @@ jobs:
         grep -Fq 'uclient_get_header(cl, "location")' "$local_patch"
         grep -Fq 's->done' "$local_patch"
         cp "$local_patch" "$target_patch"
+
+        # Bump the package release so the locally patched apk-openssl package
+        # is distinguishable from an unpatched package with the same source version.
+        python3 - package/system/apk/Makefile <<'PY'
+        from pathlib import Path
+        import re
+        import sys
+
+        makefile = Path(sys.argv[1])
+        content = makefile.read_text()
+        pattern = re.compile(r"(?m)^PKG_RELEASE:=(\\d+)$")
+        matches = list(pattern.finditer(content))
+        if len(matches) != 1:
+            raise SystemExit(
+                f"ERROR: expected one PKG_RELEASE in {makefile}; found {len(matches)}"
+            )
+        old_release = int(matches[0].group(1))
+        new_release = old_release + 1
+        updated = pattern.sub(f"PKG_RELEASE:={new_release}", content, count=1)
+        makefile.write_text(updated)
+        print(f"Bumped apk PKG_RELEASE: {old_release} -> {new_release}")
+        PY
 
         echo "Installed $target_patch for the current OpenWrt libapk/ source layout."
         sha256sum "$target_patch"
