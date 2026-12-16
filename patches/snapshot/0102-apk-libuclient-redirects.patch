@@ -19,7 +19,9 @@ This patch is adapted to the current OpenWrt source layout
 
 --- a/libapk/io_url_libuclient_spec.c
 +++ b/libapk/io_url_libuclient_spec.c
-@@ -155,11 +155,13 @@ static int uclient_handle_redirect(struct uclient *cl)
+@@ -155,11 +155,13 @@ static void uclient_data_read(struct uclient *cl)
+ 
+ static int uclient_handle_redirect(struct uclient *cl)
  {
 +	int code = cl->status_code;
  	const char *location;
@@ -66,3 +68,13 @@ This patch is adapted to the current OpenWrt source layout
  		pending = uclient_pending_bytes(s->cl, false);
  
  		if (pending > 0) {
+@@ -367,9 +379,6 @@ ssize_t uclient_stream_read(struct uclient_stream *s, void *buf, size_t size)
+ 				return ret;
+ 		}
+ 
+-		if (s->done)
+-			return 0;
+-
+ 		ret = uloop_run();
+ 		if (ret) {
+ 			s->err = -EINTR;
