@@ -11,14 +11,14 @@ Fix the pending libuclient URL backend in OpenWrt's APK package.
   Connection: close may already have freed the underlying ustream.
 
 This patch is adapted to the current OpenWrt source layout
-(libapk/io_url_libuclient_spec.c) and current uloop_run() implementation.
+(src/io_url_libuclient_spec.c) and current uloop_run() implementation.
 
 ---
- libapk/io_url_libuclient_spec.c | 21 +++++++++++++++------
+ src/io_url_libuclient_spec.c | 21 +++++++++++++++------
  1 file changed, 15 insertions(+), 6 deletions(-)
 
---- a/libapk/io_url_libuclient_spec.c
-+++ b/libapk/io_url_libuclient_spec.c
+--- a/src/io_url_libuclient_spec.c
++++ b/src/io_url_libuclient_spec.c
 @@ -155,11 +155,13 @@ static void uclient_data_read(struct uclient *cl)
  
  static int uclient_handle_redirect(struct uclient *cl)
