@@ -1,7 +1,7 @@
 #
 # https://github.com/P3TERX/Actions-OpenWrt
 #
-# Build OpenWrt SNAPSHOT from an exact upstream commit plus maintained local patches.
+# Build OpenWrt SNAPSHOT from an exact upstream commit plus pinned PR commits.
 #
 
 name: Build SNAPSHOT
@@ -22,7 +22,7 @@ on:
         type: string
         default: "main"
       patch_digest:
-        description: "Expected SHA256 of the Snapshot patch set (set by the checker)"
+        description: "Expected SHA256 of .github/snapshot-patches.txt (set by the checker)"
         required: false
         type: string
         default: ""
@@ -116,7 +116,7 @@ jobs:
         manifest="$GITHUB_WORKSPACE/.github/snapshot-patches.txt"
         test -f "$manifest"
 
-        patch_digest="$(cat "$manifest" "$GITHUB_WORKSPACE/patches/snapshot/0102-apk-libuclient-redirects.patch" | sha256sum | awk '{print $1}')"
+        patch_digest="$(sha256sum "$manifest" | awk '{print $1}')"
         if [[ -n "$EXPECTED_PATCH_DIGEST" && "$patch_digest" != "$EXPECTED_PATCH_DIGEST" ]]; then
           echo "::error::Pinned PR manifest changed after the checker ran."
           echo "Expected: $EXPECTED_PATCH_DIGEST"
@@ -124,7 +124,7 @@ jobs:
           exit 1
         fi
 
-        patch_summary="local-apk-libuclient-redirect-fix"
+        patch_summary=""
         while read -r remote_url commit_sha description || [[ -n "${remote_url:-}" ]]; do
           [[ -z "${remote_url:-}" ]] && continue
           [[ "$remote_url" == \#* ]] && continue
@@ -161,6 +161,36 @@ jobs:
           echo "Applied: $commit_sha ${description:-}"
         done < "$manifest"
 
+        # The pinned APK libuclient fix was authored against a newer 0101
+        # patch context (uloop_run_timeout), while this upstream baseline uses
+        # uloop_run. Adapt only that context line so the final hunk applies;
+        # preserve all functional changes in the pinned 0102 patch.
+        apk_patch="package/system/apk/patches/0102-io-libuclient-fix-a-crash-on-Connection-close-and-redirects.patch"
+        if [[ -f "$apk_patch" ]]; then
+          python3 - "$apk_patch" <<'PY'
+        from pathlib import Path
+        import sys
+
+        patch = Path(sys.argv[1])
+        content = patch.read_text()
+        old = "\t\tret = uloop_run_timeout(1000);"
+        new = "\t\tret = uloop_run();"
+        count = content.count(old)
+        if count != 1:
+            raise SystemExit(
+                f"ERROR: expected exactly one APK patch timeout context to adapt; found {count}"
+            )
+        updated = content.replace(old, new, 1)
+        if old in updated or updated.count(new) != 1:
+            raise SystemExit("ERROR: APK patch context adaptation verification failed")
+        patch.write_text(updated)
+        print(f"Adapted {patch}: uloop_run_timeout(1000) -> uloop_run()")
+        PY
+        else
+          echo "::error::Pinned APK libuclient patch is missing: $apk_patch"
+          exit 1
+        fi
+
         cache_key="snapshot-success-${UPSTREAM_KERNEL_VERSION}"
         echo "patch_digest=$patch_digest" >> "$GITHUB_OUTPUT"
         echo "cache_key=$cache_key" >> "$GITHUB_OUTPUT"
@@ -170,48 +200,6 @@ jobs:
         echo "UPSTREAM_COMMIT=$UPSTREAM_COMMIT" >> "$GITHUB_ENV"
         echo "UPSTREAM_KERNEL_VERSION=$UPSTREAM_KERNEL_VERSION" >> "$GITHUB_ENV"
         echo "Final source commit after cherry-picks: $(git rev-parse HEAD)"
-
-    - name: Install Snapshot APK libuclient redirect fix
-      working-directory: /workdir/openwrt
-      shell: bash
-      run: |
-        set -euo pipefail
-        source_patch="package/system/apk/patches/0101-io-add-support-for-libuclient-io_url.patch"
-        local_patch="$GITHUB_WORKSPACE/patches/snapshot/0102-apk-libuclient-redirects.patch"
-        target_patch="package/system/apk/patches/0102-apk-libuclient-redirects.patch"
-
-        test -f "$source_patch"
-        test -f "$local_patch"
-        grep -Fq 'src/io_url_libuclient_spec.c' "$source_patch"
-        grep -Fq 'ret = uloop_run();' "$source_patch"
-        grep -Fq 'uclient_get_header(cl, "location")' "$local_patch"
-        grep -Fq 's->done' "$local_patch"
-        cp "$local_patch" "$target_patch"
-
-        # Bump the package release so the locally patched apk-openssl package
-        # is distinguishable from an unpatched package with the same source version.
-        python3 - package/system/apk/Makefile <<'PY'
-        from pathlib import Path
-        import re
-        import sys
-
-        makefile = Path(sys.argv[1])
-        content = makefile.read_text()
-        pattern = re.compile(r"(?m)^PKG_RELEASE:=(\d+)$")
-        matches = list(pattern.finditer(content))
-        if len(matches) != 1:
-            raise SystemExit(
-                f"ERROR: expected one PKG_RELEASE in {makefile}; found {len(matches)}"
-            )
-        old_release = int(matches[0].group(1))
-        new_release = old_release + 1
-        updated = pattern.sub(f"PKG_RELEASE:={new_release}", content, count=1)
-        makefile.write_text(updated)
-        print(f"Bumped apk PKG_RELEASE: {old_release} -> {new_release}")
-        PY
-
-        echo "Installed $target_patch for the current OpenWrt src/ source layout."
-        sha256sum "$target_patch"
 
     - name: Run shared OpenWrt build core
       id: openwrt
@@ -271,8 +259,8 @@ jobs:
           printf '%s\n' "- 内核版本：$FULL_KERNEL_VERSION"
           printf '%s\n' "- LuCI 版本：$LUCI_VERSION"
           printf '%s\n' "- 上游 Commit：$UPSTREAM_COMMIT"
-          printf '%s\n' "- 自定义补丁：$SNAPSHOT_PATCH_COMMITS"
-          printf '%s\n' "- 自定义补丁集 SHA256：$SNAPSHOT_PATCH_DIGEST"
+          printf '%s\n' "- 自定义 PR Commits：$SNAPSHOT_PATCH_COMMITS"
+          printf '%s\n' "- PR 清单 SHA256：$SNAPSHOT_PATCH_DIGEST"
           printf '%s\n' "- 配置分支：main"
         } > release.txt
         echo "status=success" >> "$GITHUB_OUTPUT"
@@ -342,7 +330,7 @@ jobs:
         source_version="${SOURCE_VERSION:-${RELEASE_VERSION:-未完成版本识别}}"
         patch_commits="${PATCH_COMMITS:-未应用}"
         kernel_version="${FULL_KERNEL_VERSION:-未生成（编译失败或未识别）}"
-        message=$(printf '📦 OpenWrt 固件编译结果\n\n状态：%s\n仓库：%s\n源码系列：%s\n内核版本：%s\n上游 Commit：%s\n自定义补丁：%s\n配置分支：main\n工作流：Build SNAPSHOT\n运行编号：%s\n\n运行链接：%s' \
+        message=$(printf '📦 OpenWrt 固件编译结果\n\n状态：%s\n仓库：%s\n源码系列：%s\n内核版本：%s\n上游 Commit：%s\n自定义 PR Commits：%s\n配置分支：main\n工作流：Build SNAPSHOT\n运行编号：%s\n\n运行链接：%s' \
           "$status_text" "$GITHUB_REPOSITORY" "$OPENWRT_SERIES" "$kernel_version" "$source_version" "$patch_commits" "$GITHUB_RUN_NUMBER" \
           "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
 
