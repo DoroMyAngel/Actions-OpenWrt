@@ -103,7 +103,7 @@ jobs:
         echo "Upstream Linux kernel version: $upstream_kernel_version"
         ln -sf /workdir/openwrt "$GITHUB_WORKSPACE/openwrt"
 
-    - name: Apply pinned SNAPSHOT PR commits
+    - name: Apply local SNAPSHOT APK patch
       id: patches
       working-directory: /workdir/openwrt
       env:
@@ -114,92 +114,46 @@ jobs:
       run: |
         set -euo pipefail
         manifest="$GITHUB_WORKSPACE/.github/snapshot-patches.txt"
+        local_patch="$GITHUB_WORKSPACE/patches/snapshot/0102-apk-libuclient-redirects.patch"
+        apk_dir="package/system/apk"
         test -f "$manifest"
+        test -s "$local_patch"
+        if grep -Eq '^[[:space:]]*https://' "$manifest"; then
+          echo "::error::Pinned PR commits are disabled for SNAPSHOT; use reviewed local patches instead."
+          exit 1
+        fi
 
-        patch_digest="$(sha256sum "$manifest" | awk '{print $1}')"
+        patch_digest="$(cat "$manifest" "$local_patch" | sha256sum | awk '{print $1}')"
         if [[ -n "$EXPECTED_PATCH_DIGEST" && "$patch_digest" != "$EXPECTED_PATCH_DIGEST" ]]; then
-          echo "::error::Pinned PR manifest changed after the checker ran."
+          echo "::error::Local SNAPSHOT patch inputs changed after the checker ran."
           echo "Expected: $EXPECTED_PATCH_DIGEST"
           echo "Actual:   $patch_digest"
           exit 1
         fi
 
-        patch_summary=""
-        while read -r remote_url commit_sha description || [[ -n "${remote_url:-}" ]]; do
-          [[ -z "${remote_url:-}" ]] && continue
-          [[ "$remote_url" == \#* ]] && continue
-          if [[ ! "$remote_url" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git$ ]]; then
-            echo "::error::Invalid PR source URL in manifest: $remote_url"
-            exit 1
-          fi
-          if [[ ! "${commit_sha:-}" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::Invalid or missing 40-character commit SHA: ${commit_sha:-<empty>}"
-            exit 1
-          fi
+        test -f "$apk_dir/Makefile"
+        mkdir -p "$apk_dir/patches"
+        install -m 0644 "$local_patch" "$apk_dir/patches/0102-apk-libuclient-redirects.patch"
 
-          echo "Fetching pinned PR commit $commit_sha from $remote_url"
-          # Fetch the pinned commit and its parent. A depth-1 fetch hides the
-          # parent from Git's revision walk, which can make cherry-pick treat
-          # the commit like a root commit and attempt to add the whole tree.
-          git fetch --no-tags --depth=2 "$remote_url" "$commit_sha"
-          fetched_commit="$(git rev-parse FETCH_HEAD)"
-          if [[ "$fetched_commit" != "$commit_sha" ]]; then
-            echo "::error::Fetched commit does not match the pinned SHA."
-            echo "Expected: $commit_sha"
-            echo "Fetched:  $fetched_commit"
-            exit 1
-          fi
-
-          # Fail clearly rather than cherry-picking if the parent is unavailable.
-          if ! git cat-file -e "${commit_sha}^" 2>/dev/null; then
-            echo "::error::Parent commit is missing for pinned PR commit: $commit_sha"
-            exit 1
-          fi
-
-          git -c user.name="GitHub Actions" -c user.email="actions@github.com" cherry-pick "$commit_sha"
-          patch_summary="${patch_summary:+$patch_summary,}$commit_sha"
-          echo "Applied: $commit_sha ${description:-}"
-        done < "$manifest"
-
-        # The pinned APK libuclient fix was authored against a newer 0101
-        # patch context (uloop_run_timeout), while this upstream baseline uses
-        # uloop_run. Adapt only that context line so the final hunk applies;
-        # preserve all functional changes in the pinned 0102 patch.
-        apk_patch="package/system/apk/patches/0102-io-libuclient-fix-a-crash-on-Connection-close-and-redirects.patch"
-        if [[ -f "$apk_patch" ]]; then
-          python3 - "$apk_patch" <<'PY'
-        from pathlib import Path
-        import sys
-
-        patch = Path(sys.argv[1])
-        content = patch.read_text()
-        old = "\t\tret = uloop_run_timeout(1000);"
-        new = "\t\tret = uloop_run();"
-        count = content.count(old)
-        if count != 1:
-            raise SystemExit(
-                f"ERROR: expected exactly one APK patch timeout context to adapt; found {count}"
-            )
-        updated = content.replace(old, new, 1)
-        if old in updated or updated.count(new) != 1:
-            raise SystemExit("ERROR: APK patch context adaptation verification failed")
-        patch.write_text(updated)
-        print(f"Adapted {patch}: uloop_run_timeout(1000) -> uloop_run()")
-        PY
-        else
-          echo "::error::Pinned APK libuclient patch is missing: $apk_patch"
+        # Increment the upstream package release without assuming its current value.
+        current_release="$(sed -nE 's/^PKG_RELEASE:=([0-9]+)$/\1/p' "$apk_dir/Makefile")"
+        if [[ ! "$current_release" =~ ^[0-9]+$ ]]; then
+          echo "::error::Could not resolve numeric APK PKG_RELEASE."
           exit 1
         fi
+        next_release="$((current_release + 1))"
+        sed -i "s/^PKG_RELEASE:=$current_release$/PKG_RELEASE:=$next_release/" "$apk_dir/Makefile"
+        test "$(grep -c "^PKG_RELEASE:=$next_release$" "$apk_dir/Makefile")" -eq 1
+        echo "APK PKG_RELEASE: $current_release -> $next_release"
 
-        cache_key="snapshot-success-${UPSTREAM_KERNEL_VERSION}"
         echo "patch_digest=$patch_digest" >> "$GITHUB_OUTPUT"
-        echo "cache_key=$cache_key" >> "$GITHUB_OUTPUT"
-        echo "patch_summary=$patch_summary" >> "$GITHUB_OUTPUT"
+        echo "cache_key=snapshot-success-${UPSTREAM_KERNEL_VERSION}-${patch_digest:0:12}" >> "$GITHUB_OUTPUT"
+        echo "patch_summary=local-apk-libuclient-0102" >> "$GITHUB_OUTPUT"
         echo "SNAPSHOT_PATCH_DIGEST=$patch_digest" >> "$GITHUB_ENV"
-        echo "SNAPSHOT_PATCH_COMMITS=${patch_summary:-none}" >> "$GITHUB_ENV"
+        echo "SNAPSHOT_PATCH_COMMITS=local-apk-libuclient-0102" >> "$GITHUB_ENV"
         echo "UPSTREAM_COMMIT=$UPSTREAM_COMMIT" >> "$GITHUB_ENV"
         echo "UPSTREAM_KERNEL_VERSION=$UPSTREAM_KERNEL_VERSION" >> "$GITHUB_ENV"
-        echo "Final source commit after cherry-picks: $(git rev-parse HEAD)"
+        echo "Prepared local APK patch; OpenWrt package build will apply it."
 
     - name: Run shared OpenWrt build core
       id: openwrt
