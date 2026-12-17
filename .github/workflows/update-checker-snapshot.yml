@@ -70,9 +70,14 @@ jobs:
             echo "::error::Missing pinned PR manifest: $patch_manifest"
             exit 1
           fi
-          patch_digest="$(sha256sum "$patch_manifest" | awk '{print $1}')"
-          # Automatic builds are keyed only by the upstream Linux kernel version.
-          cache_key="snapshot-success-${kernel_version}"
+          patch_file="patches/snapshot/0102-apk-libuclient-redirects.patch"
+          if [[ ! -s "$patch_file" ]]; then
+            echo "::error::Missing local SNAPSHOT APK patch: $patch_file"
+            exit 1
+          fi
+          patch_digest="$(cat "$patch_manifest" "$patch_file" | sha256sum | awk '{print $1}')"
+          # Include local patch content so a patch change triggers a new build.
+          cache_key="snapshot-success-${kernel_version}-${patch_digest:0:12}"
 
           {
             echo "commit=$commit"
