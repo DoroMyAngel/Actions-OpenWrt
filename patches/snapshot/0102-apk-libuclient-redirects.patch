@@ -1,78 +1,70 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: John Morkel <john@morkel.me>
-Date: Mon, 30 Nov 2026 18:35:45 -0800
-Subject: [PATCH] io: libuclient: fix a crash on Connection: close and
- redirects
+From: OpenWrt local patch maintenance
+Subject: [PATCH] io: libuclient: fix stream completion and redirect handling
 
-Fix three bugs in the pending libuclient io_url backend:
-- Check the stream completion state before querying pending bytes.
-- Look up the lower-case response header name used by uclient.
-- Report only permanent redirects (301 and 308).
+Check stream completion before querying pending bytes, use the lower-case
+response header name, and report only permanent redirects.
 
-Signed-off-by: John Morkel <john@morkel.me>
 ---
- src/io_url_libuclient_spec.c | 21 +++++++++++++++------
- 1 file changed, 15 insertions(+), 6 deletions(-)
+ libapk/io_url_libuclient_spec.c | 19 ++++++++++++++------
+ 1 file changed, 13 insertions(+), 6 deletions(-)
 
---- a/src/io_url_libuclient_spec.c
-+++ b/src/io_url_libuclient_spec.c
-@@ -155,11 +155,13 @@ static void uclient_data_read(struct uclient *cl)
- 
+--- a/libapk/io_url_libuclient_spec.c
++++ b/libapk/io_url_libuclient_spec.c
+@@ -156,11 +156,12 @@
+
  static int uclient_handle_redirect(struct uclient *cl)
  {
 +	int code = cl->status_code;
  	const char *location;
  	char *url;
  	int ret;
- 
--	location = uclient_get_header(cl, "Location");
-+	/* uclient stores response header names in lower case */
+
 +	location = uclient_get_header(cl, "location");
+-	location = uclient_get_header(cl, "Location");
  	if (!location)
  		return -EIO;
- 
-@@ -178,14 +180,15 @@ static int uclient_handle_redirect(struct uclient *cl)
+
+@@ -179,14 +180,15 @@
  	if (ret <= 0)
  		return ret ? ret : -EINVAL;
- 
--	if (!redirect_callback)
-+	/* as the libfetch backend: report only a permanent redirect */
+
++	/* Report only permanent redirects, matching the libfetch backend. */
 +	if (!redirect_callback || (code != 301 && code != 308))
+-	if (!redirect_callback)
  		return 0;
- 
+
  	url = uclient_url_string(cl->url);
  	if (!url)
  		return -ENOMEM;
- 
--	redirect_callback(cl->status_code, url);
+
 +	redirect_callback(code, url);
- 
+-	redirect_callback(cl->status_code, url);
+
  	free(url);
  	return 0;
-@@ -354,6 +357,15 @@ ssize_t uclient_stream_read(struct uclient_stream *s, void *buf, size_t size)
+@@ -358,6 +360,14 @@
  		return 0;
- 
+
+ 	while (!s->err) {
 +		/*
 +		 * data_eof only fires once the whole body has been read, and
 +		 * on "Connection: close" uclient frees the connection's
-+		 * ustream right after it: uclient_pending_bytes() must not be
-+		 * called once we are done.
++		 * ustream right after it: do not query pending bytes once done.
 +		 */
 +		if (s->done)
 +			return 0;
 +
  		pending = uclient_pending_bytes(s->cl, false);
- 
+
  		if (pending > 0) {
-@@ -367,9 +379,6 @@ ssize_t uclient_stream_read(struct uclient_stream *s, void *buf, size_t size)
+@@ -371,9 +381,6 @@
  				return ret;
  		}
- 
+
 -		if (s->done)
 -			return 0;
 -
--		ret = uloop_run_timeout(1000);
-+		ret = uloop_run();
+ 		ret = uloop_run();
  		if (ret) {
  			s->err = -EINTR;
- 			return -EINTR;
