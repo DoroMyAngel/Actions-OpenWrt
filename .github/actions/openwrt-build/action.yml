@@ -210,6 +210,14 @@ runs:
         toolchain: "1.100.0"
         target: x86_64-unknown-linux-musl
 
+    - name: Ensure Honk Rust stable target is installed
+      shell: bash
+      run: |
+        set -euo pipefail
+        rustup target add --toolchain 1.100.0 x86_64-unknown-linux-musl
+        rustup target list --toolchain 1.100.0 --installed | grep -Fxq x86_64-unknown-linux-musl
+        echo "Verified Rust target: x86_64-unknown-linux-musl"
+
     - name: Install Honk Rust nightly toolchain
       uses: dtolnay/rust-toolchain@stable
       with:
