@@ -104,6 +104,38 @@ runs:
         ./scripts/feeds update -a
         ./scripts/feeds install -a
 
+    - name: Pin Honk main build to stable Rust 1.100.0
+      shell: bash
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        from pathlib import Path
+
+        build = Path("feeds/daeuniverse/honk/build.sh")
+        content = build.read_text()
+        old = '  cargo build --release -p honk-core --features ebpf,native-ui --target "${target}"'
+        new = '''  echo "honk: stable Rust toolchain diagnostics"
+          rustc +1.100.0 -vV
+          sysroot="$(rustc +1.100.0 --print sysroot)"
+          target_libdir="$(rustc +1.100.0 --print target-libdir --target "${target}")"
+          echo "honk: Rust sysroot: ${sysroot}"
+          echo "honk: target library directory: ${target_libdir}"
+          if ! compgen -G "${target_libdir}/libcore-*.rlib" >/dev/null; then
+            echo "ERROR: stable Rust 1.100.0 is missing core for ${target}" >&2
+            rustup target list --toolchain 1.100.0 --installed >&2
+            exit 1
+          fi
+          cargo +1.100.0 build --release -p honk-core --features ebpf,native-ui --target "${target}"'''
+        if content.count(old) != 1:
+            raise SystemExit(f"ERROR: expected exactly one Honk Cargo build command; found {content.count(old)}")
+        build.write_text(content.replace(old, new, 1))
+        updated = build.read_text()
+        if updated.count("cargo +1.100.0 build --release -p honk-core") != 1:
+            raise SystemExit("ERROR: explicit stable toolchain pin verification failed")
+        print("Patched Honk main build: explicit Rust 1.100.0, with sysroot/core diagnostics")
+        PY
+
     - name: Add latest Argon theme package
       shell: bash
       run: |
