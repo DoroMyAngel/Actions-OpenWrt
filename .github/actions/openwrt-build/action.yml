@@ -224,6 +224,14 @@ runs:
         toolchain: "nightly-2026-10-20"
         components: rust-src, llvm-tools
 
+    - name: Ensure Honk Rust nightly target is installed
+      shell: bash
+      run: |
+        set -euo pipefail
+        rustup target add --toolchain nightly-2026-10-20 x86_64-unknown-linux-musl
+        rustup target list --toolchain nightly-2026-10-20 --installed | grep -Fxq x86_64-unknown-linux-musl
+        echo "Verified nightly Rust target: x86_64-unknown-linux-musl"
+
     - name: Install Honk build dependencies
       shell: bash
       run: |
