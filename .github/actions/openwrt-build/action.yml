@@ -104,49 +104,6 @@ runs:
         ./scripts/feeds update -a
         ./scripts/feeds install -a
 
-    - name: Pin Honk main build to stable Rust 1.100.0
-      shell: bash
-      working-directory: openwrt
-      run: |
-        set -euo pipefail
-        python3 - <<'PY'
-        from pathlib import Path
-
-        build = Path("feeds/daeuniverse/honk/build.sh")
-        content = build.read_text()
-        old = '  cargo build --release -p honk-core --features ebpf,native-ui --target "${target}"'
-        new = '''  echo "honk: stable Rust toolchain diagnostics"
-          echo "honk: installed Rust toolchains"
-          rustup toolchain list
-          rustup run 1.100.0 rustc -vV
-          rustup run 1.100.0 cargo -vV
-          sysroot="$(rustup run 1.100.0 rustc --print sysroot)"
-          target_libdir="$(rustup run 1.100.0 rustc --print target-libdir --target "${target}")"
-          echo "honk: Rust sysroot: ${sysroot}"
-          echo "honk: target library directory: ${target_libdir}"
-          ls -lah "${target_libdir}" || true
-          found_core=false
-          for core_file in "${target_libdir}"/libcore-*.rlib; do
-            if [ -f "$core_file" ]; then
-              found_core=true
-              break
-            fi
-          done
-          if [ "$found_core" != true ]; then
-            echo "ERROR: Rust 1.100.0 is missing core for ${target}" >&2
-            rustup target list --toolchain 1.100.0 --installed >&2
-            exit 1
-          fi
-          rustup run 1.100.0 cargo build --release -p honk-core --features ebpf,native-ui --target "${target}"'''
-        if content.count(old) != 1:
-            raise SystemExit(f"ERROR: expected exactly one Honk Cargo build command; found {content.count(old)}")
-        build.write_text(content.replace(old, new, 1))
-        updated = build.read_text()
-        if updated.count("rustup run 1.100.0 cargo build --release -p honk-core") != 1:
-            raise SystemExit("ERROR: explicit stable toolchain pin verification failed")
-        print("Patched Honk main build: explicit Rust 1.100.0, with sysroot/core diagnostics")
-        PY
-
     - name: Add latest Argon theme package
       shell: bash
       run: |
@@ -236,65 +193,15 @@ runs:
         end = content.index("endef", start)
         apk_block = content[start:end]
         old = '$(if $(CONFIG_FEED_$(feed)),' + ' ' + chr(92)
-        new = '$(if $(and $(CONFIG_FEED_$(feed)),$(if $(filter passwall2 passwall_packages passwall_luci lucky daeuniverse,$(feed)),,y)),' + ' ' + chr(92)
+        new = '$(if $(and $(CONFIG_FEED_$(feed)),$(if $(filter passwall2 passwall_packages passwall_luci lucky,$(feed)),,y)),' + ' ' + chr(92)
         if apk_block.count(old) != 1:
             raise SystemExit("ERROR: expected exactly one feed condition in FeedSourcesAppendAPK")
         apk_block = apk_block.replace(old, new, 1)
         feeds.write_text(content[:start] + apk_block + content[end:])
         PY
-        grep -Fq '$(filter passwall2 passwall_packages passwall_luci lucky daeuniverse,$(feed))' <(sed -n '/define FeedSourcesAppendAPK/,/endef/p' include/feeds.mk)
         ! sed -n '/define FeedSourcesAppendOPKG/,/endef/p' include/feeds.mk | grep -Fq '$(filter passwall'
         "$GITHUB_WORKSPACE/$DIY_P2_SH"
 
-
-    - name: Install Honk Rust stable toolchain
-      uses: dtolnay/rust-toolchain@stable
-      with:
-        toolchain: "1.100.0"
-        target: x86_64-unknown-linux-musl
-
-    - name: Ensure Honk Rust stable target is installed
-      shell: bash
-      run: |
-        set -euo pipefail
-        rustup target add --toolchain 1.100.0 x86_64-unknown-linux-musl
-        rustup target list --toolchain 1.100.0 --installed | grep -Fxq x86_64-unknown-linux-musl
-        echo "Verified Rust target: x86_64-unknown-linux-musl"
-
-    - name: Install Honk Rust nightly toolchain
-      uses: dtolnay/rust-toolchain@stable
-      with:
-        toolchain: "nightly-2026-10-20"
-        components: rust-src, llvm-tools
-
-    - name: Ensure Honk Rust nightly target is installed
-      shell: bash
-      run: |
-        set -euo pipefail
-        rustup target add --toolchain nightly-2026-10-20 x86_64-unknown-linux-musl
-        rustup target list --toolchain nightly-2026-10-20 --installed | grep -Fxq x86_64-unknown-linux-musl
-        echo "Verified nightly Rust target: x86_64-unknown-linux-musl"
-
-    - name: Install Honk build dependencies
-      shell: bash
-      run: |
-        set -euo pipefail
-        sudo apt-get update
-        sudo apt-get install -y clang llvm libbpf-dev pkg-config cmake libclang-dev zstd \
-          build-essential bzip2 perl python3 rsync unzip git ca-certificates file
-
-    - name: Install pinned Honk bpf-linker
-      shell: bash
-      run: |
-        set -euo pipefail
-        BPF_LINKER_VERSION="0.11.0"
-        BPF_LINKER_SHA256="10f62ba9ab7e544d538370552660efcb4f1a19153d5752bbf0f6b51f3bada450"
-        archive="$RUNNER_TEMP/bpf-linker.tar.zst"
-        curl -fsSL --retry 3 -o "$archive" "https://github.com/aya-rs/bpf-linker/releases/download/v$BPF_LINKER_VERSION/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
-        echo "$BPF_LINKER_SHA256  $archive" | sha256sum -c -
-        zstd -dc "$archive" | tar -xf - -C "$HOME/.cargo/bin"
-        "$HOME/.cargo/bin/bpf-linker" --version
-        echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
     - name: Add latest Loyalsoldier geo data
       shell: bash
@@ -391,26 +298,6 @@ runs:
           ! grep -q '^CONFIG_PACKAGE_luci-app-qosify=y' .config
           ! grep -q '^CONFIG_PACKAGE_luci-i18n-qosify-zh-cn=y' .config
         fi
-        grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config
-        grep -q '^CONFIG_KERNEL_BPF_EVENTS=y' .config
-        grep -q '^CONFIG_KERNEL_XDP_SOCKETS=y' .config
-        grep -q '^CONFIG_PACKAGE_vmlinux-btf-builtin=y' .config
-        grep -q '^CONFIG_PACKAGE_honk=y' .config
-        grep -q '^CONFIG_PACKAGE_luci-lib-daeuniverse=y' .config
-        grep -q '^CONFIG_PACKAGE_luci-app-honk=y' .config
-        grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config
-
-        # Honk's package Makefile expects its upstream source tree at honk/src.
-        # Pin the source to the release tag used by the upstream package feed.
-        HONK_SRC_DIR="feeds/daeuniverse/honk/src"
-        if [[ ! -d "$HONK_SRC_DIR/.git" ]]; then
-          git clone --branch v0.1.0-beta.7 https://github.com/daeuniverse/honk.git "$HONK_SRC_DIR"
-        fi
-        test -f "$HONK_SRC_DIR/Cargo.toml"
-        test -f "$HONK_SRC_DIR/ci/fetch-doona.sh"
-        grep -Eq '^[[:space:]]*PROVIDES:=@vmlinux-btf' feeds/daeuniverse/vmlinux-btf-builtin/Makefile
-        grep -Eq '^[[:space:]]*DEPENDS:=' feeds/daeuniverse/honk/Makefile
-        grep -q '+vmlinux-btf' feeds/daeuniverse/honk/Makefile
 
         if [[ "$FIRMWARE_VARIANT" == "snapshot" ]]; then
           grep -q "Netfilter flow offload support" feeds/luci/applications/luci-app-firewall/htdocs/luci-static/resources/view/firewall/zones.js
@@ -420,12 +307,12 @@ runs:
           test -f package/libs/libnftnl/patches/001-libnftnl-add-fullcone-expression-support.patch
           test -f package/network/utils/nftables/patches/002-nftables-add-fullcone-expression-support.patch
           grep -q '^CONFIG_KERNEL_XDP_SOCKETS=y' .config
-          required_packages=(vmlinux-btf-builtin honk luci-lib-daeuniverse luci-app-honk luci-app-passwall2 sing-box xray-core hysteria miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn lucky luci-app-lucky luci-i18n-lucky-zh-cn docker dockerd docker-compose luci-app-dockerman cloudflared luci-app-cloudflared ddns-scripts-cloudflare luci-app-ddns frpc luci-app-frpc zerotier netdata nlbwmon luci-app-nlbwmon iperf3-ssl tcpdump nmap bind-host smartmontools ethtool-full kmod-sched-cake luci-theme-argon luci-app-wechatpush luci-app-wol etherwake vlmcsd qemu-ga procps-ng-watch rclone luci-app-ttyd luci-i18n-ttyd-zh-cn kmod-fuse kmod-macvlan kmod-netlink-diag)
+          required_packages=(luci-app-passwall2 sing-box xray-core hysteria miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn lucky luci-app-lucky luci-i18n-lucky-zh-cn docker dockerd docker-compose luci-app-dockerman cloudflared luci-app-cloudflared ddns-scripts-cloudflare luci-app-ddns frpc luci-app-frpc zerotier netdata nlbwmon luci-app-nlbwmon iperf3-ssl tcpdump nmap bind-host smartmontools ethtool-full kmod-sched-cake luci-theme-argon luci-app-wechatpush luci-app-wol etherwake vlmcsd qemu-ga procps-ng-watch rclone luci-app-ttyd luci-i18n-ttyd-zh-cn kmod-fuse kmod-macvlan kmod-netlink-diag)
         else
           test ! -e files/etc/uci-defaults/zz-tcp-cca
           test ! -e files/etc/init.d/tcp-cca
           grep -q '^CONFIG_PACKAGE_kmod-nft-offload=y' .config
-          required_packages=(vmlinux-btf-builtin honk luci-lib-daeuniverse luci-app-honk luci-app-passwall2 sing-box xray-core hysteria miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn lucky luci-app-lucky luci-i18n-lucky-zh-cn docker dockerd docker-compose luci-app-dockerman cloudflared luci-app-cloudflared ddns-scripts-cloudflare luci-app-ddns frpc luci-app-frpc zerotier netdata nlbwmon luci-app-nlbwmon iperf3-ssl tcpdump nmap bind-host smartmontools ethtool-full qosify kmod-sched-cake kmod-sched-flower kmod-ifb kmod-netlink-diag luci-theme-argon luci-app-wechatpush luci-app-wol etherwake vlmcsd qemu-ga)
+          required_packages=(luci-app-passwall2 sing-box xray-core hysteria miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn lucky luci-app-lucky luci-i18n-lucky-zh-cn docker dockerd docker-compose luci-app-dockerman cloudflared luci-app-cloudflared ddns-scripts-cloudflare luci-app-ddns frpc luci-app-frpc zerotier netdata nlbwmon luci-app-nlbwmon iperf3-ssl tcpdump nmap bind-host smartmontools ethtool-full qosify kmod-sched-cake kmod-sched-flower kmod-ifb kmod-netlink-diag luci-theme-argon luci-app-wechatpush luci-app-wol etherwake vlmcsd qemu-ga)
         fi
         for pkg in "${required_packages[@]}"; do
           grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || { echo "ERROR: requested package not selected: ${pkg}"; exit 1; }
