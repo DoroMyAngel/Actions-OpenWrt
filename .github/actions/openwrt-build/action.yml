@@ -125,7 +125,14 @@ runs:
           echo "honk: Rust sysroot: ${sysroot}"
           echo "honk: target library directory: ${target_libdir}"
           ls -lah "${target_libdir}" || true
-          if ! compgen -G "${target_libdir}/libcore-*.rlib" >/dev/null; then
+          found_core=false
+          for core_file in "${target_libdir}"/libcore-*.rlib; do
+            if [ -f "$core_file" ]; then
+              found_core=true
+              break
+            fi
+          done
+          if [ "$found_core" != true ]; then
             echo "ERROR: Rust 1.100.0 is missing core for ${target}" >&2
             rustup target list --toolchain 1.100.0 --installed >&2
             exit 1
