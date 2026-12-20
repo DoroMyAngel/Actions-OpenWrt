@@ -258,6 +258,24 @@ runs:
         test -f files/etc/apk/keys/openwrt-passwall-build.pem
         make defconfig
 
+        # Preserve required kernel tracing, BPF/BTF and XDP capabilities.
+        required_kernel_options=(
+          CONFIG_KERNEL_FTRACE
+          CONFIG_KERNEL_BPF_EVENTS
+          CONFIG_KERNEL_FUNCTION_TRACER
+          CONFIG_KERNEL_DYNAMIC_FTRACE
+          CONFIG_KERNEL_DEBUG_INFO
+          CONFIG_KERNEL_DEBUG_INFO_BTF
+          CONFIG_KERNEL_XDP_SOCKETS
+        )
+        for option in "${required_kernel_options[@]}"; do
+          if ! grep -qx "${option}=y" .config; then
+            echo "ERROR: required kernel option is missing or disabled: ${option}=y" >&2
+            exit 1
+          fi
+          echo "Verified required kernel option: ${option}=y"
+        done
+
         grep -q '^CONFIG_PACKAGE_apk-openssl=y' .config
         ! grep -q '^CONFIG_PACKAGE_apk-mbedtls=y' .config
         grep -q '^CONFIG_PACKAGE_luci-nginx=y' .config
