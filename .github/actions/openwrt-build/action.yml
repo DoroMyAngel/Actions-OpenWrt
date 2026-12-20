@@ -245,7 +245,7 @@ runs:
         install_if_missing() {
           local toolchain="$1"
           shift
-          if rustup toolchain list | awk '{print $1}' | grep -Fxq "$toolchain"; then
+          if rustup toolchain list | awk '{print $1}' | grep -Eq "^${toolchain}(-|$)"; then
             echo "Rust toolchain already installed: $toolchain"
           else
             echo "Installing missing Rust toolchain: $toolchain"
