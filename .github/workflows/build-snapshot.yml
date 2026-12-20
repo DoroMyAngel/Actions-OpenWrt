@@ -43,7 +43,7 @@ jobs:
     - name: Checkout build configuration
       uses: actions/checkout@v4
       with:
-        ref: main
+        ref: ${{ github.ref }}
 
     - name: Resolve SNAPSHOT source ref
       id: source
