@@ -117,21 +117,22 @@ runs:
         test -f "$HONK_SRC_DIR/crates/honk-ebpf/rust-toolchain.toml"
         python3 - "$HONK_SRC_DIR" <<'PY'
         import pathlib
+        import re
         import sys
-        import tomllib
 
         root = pathlib.Path(sys.argv[1])
         for name, rel in (
             ("stable", "rust-toolchain.toml"),
             ("ebpf", "crates/honk-ebpf/rust-toolchain.toml"),
         ):
-            data = tomllib.loads((root / rel).read_text())
-            toolchain = data.get("toolchain", {})
-            channel = toolchain.get("channel")
-            if not isinstance(channel, str) or not channel:
+            text = (root / rel).read_text()
+            channel_match = re.search(r"""(?m)^\\s*channel\\s*=\\s*["']([^"']+)["']""", text)
+            if not channel_match:
                 raise SystemExit(f"ERROR: missing toolchain.channel in {rel}")
-            print(f"HONK_{name.upper()}_TOOLCHAIN={channel}")
-            print(f"HONK_{name.upper()}_COMPONENTS={' '.join(toolchain.get('components', []))}")
+            components_match = re.search(r"""(?ms)^\\s*components\\s*=\\s*\\[(.*?)\\]""", text)
+            components = re.findall(r"""["']([^"']+)["']""", components_match.group(1)) if components_match else []
+            print(f"HONK_{name.upper()}_TOOLCHAIN={channel_match.group(1)}")
+            print(f"HONK_{name.upper()}_COMPONENTS={' '.join(components)}")
         PY
     - name: Add latest Argon theme package
       shell: bash
@@ -238,8 +239,8 @@ runs:
       working-directory: openwrt/feeds/daeuniverse/honk/src
       run: |
         set -euo pipefail
-        stable="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\\([^"]*\\)".*/\\1/p' rust-toolchain.toml | head -n1)"
-        ebpf="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\\([^"]*\\)".*/\\1/p' crates/honk-ebpf/rust-toolchain.toml | head -n1)"
+        stable="$(awk -F '"' '/^[[:space:]]*channel[[:space:]]*=/ {print $2; exit}' rust-toolchain.toml)"
+        ebpf="$(awk -F '"' '/^[[:space:]]*channel[[:space:]]*=/ {print $2; exit}' crates/honk-ebpf/rust-toolchain.toml)"
         test -n "$stable"
         test -n "$ebpf"
         install_if_missing() {
