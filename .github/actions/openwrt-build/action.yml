@@ -126,10 +126,10 @@ runs:
             ("ebpf", "crates/honk-ebpf/rust-toolchain.toml"),
         ):
             text = (root / rel).read_text()
-            channel_match = re.search(r"""(?m)^\\s*channel\\s*=\\s*["']([^"']+)["']""", text)
+            channel_match = re.search(r"""(?m)^\s*channel\s*=\s*["']([^"']+)["']""", text)
             if not channel_match:
                 raise SystemExit(f"ERROR: missing toolchain.channel in {rel}")
-            components_match = re.search(r"""(?ms)^\\s*components\\s*=\\s*\\[(.*?)\\]""", text)
+            components_match = re.search(r"""(?ms)^\s*components\s*=\s*\[(.*?)\]""", text)
             components = re.findall(r"""["']([^"']+)["']""", components_match.group(1)) if components_match else []
             print(f"HONK_{name.upper()}_TOOLCHAIN={channel_match.group(1)}")
             print(f"HONK_{name.upper()}_COMPONENTS={' '.join(components)}")
