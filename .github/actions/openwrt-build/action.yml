@@ -120,6 +120,9 @@ runs:
           rustup toolchain list
           rustup run 1.100.0 rustc -vV
           rustup run 1.100.0 cargo -vV
+          # Reinstall and verify the target immediately before Cargo runs.
+          rustup target add --toolchain 1.100.0 "${target}"
+          rustup target list --toolchain 1.100.0 --installed | grep -Fxq "${target}"
           sysroot="$(rustup run 1.100.0 rustc --print sysroot)"
           target_libdir="$(rustup run 1.100.0 rustc --print target-libdir --target "${target}")"
           echo "honk: Rust sysroot: ${sysroot}"
