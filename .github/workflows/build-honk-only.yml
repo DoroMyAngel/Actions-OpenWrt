@@ -216,7 +216,6 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$HOME/.cargo/bin:$PATH"
-          export RUSTUP_TOOLCHAIN="$HONK_STABLE"
           export RUSTC="$HOME/.cargo/bin/rustc"
           export CARGO="$HOME/.cargo/bin/cargo"
           command -v cargo
@@ -245,7 +244,6 @@ jobs:
             git -C feeds/daeuniverse/honk/src rev-parse HEAD
             echo "=== Rustup toolchain override ==="
             export PATH="$HOME/.cargo/bin:$PATH"
-            export RUSTUP_TOOLCHAIN="$HONK_STABLE"
             export RUSTC="$HOME/.cargo/bin/rustc"
             export CARGO="$HOME/.cargo/bin/cargo"
             command -v cargo
@@ -264,5 +262,6 @@ jobs:
           path: |
             honk-build.log
             openwrt-host-tools.log
+            target-kernel-build.log
           if-no-files-found: ignore
           retention-days: 14
