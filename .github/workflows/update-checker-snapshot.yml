@@ -140,7 +140,7 @@ jobs:
             exit 0
           fi
 
-          message=$(printf '🚀 OpenWrt SNAPSHOT 上游更新通知\\n\\n状态：已检测到尚未成功编译的上游 Commit，已触发构建\\n仓库：openwrt/openwrt\\n源码分支：main\\n内核版本（参考）：%s\\n工作流：Update Checker SNAPSHOT' \\
+          message=$(printf '🚀 OpenWrt SNAPSHOT 上游更新通知\n\n状态：已检测到尚未成功编译的上游 Commit，已触发构建\n仓库：openwrt/openwrt\n源码分支：main\n内核版本（参考）：%s\n工作流：Update Checker SNAPSHOT' \
             "$UPSTREAM_VERSION")
 
           payload=$(jq -n --arg chat_id "$TELEGRAM_CHAT_ID" --arg text "$message" \
