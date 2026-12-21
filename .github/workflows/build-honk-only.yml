@@ -1,0 +1,201 @@
+name: Build Honk Only (Diagnostics)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "OpenWrt source branch, tag, or commit"
+        required: true
+        type: string
+        default: "main"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: honk-only-diagnostics
+  cancel-in-progress: false
+
+env:
+  REPO_URL: https://github.com/openwrt/openwrt
+  TZ: Asia/Shanghai
+
+jobs:
+  build-honk:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout diagnostic configuration
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Initialize build environment
+        run: bash scripts/common/init-build-environment.sh
+
+      - name: Clone OpenWrt source
+        id: source
+        working-directory: /workdir
+        env:
+          SOURCE_REF: ${{ inputs.source_ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init openwrt
+          git -C openwrt remote add origin "$REPO_URL"
+          git -C openwrt fetch --depth=1 origin "$SOURCE_REF"
+          git -C openwrt checkout --detach FETCH_HEAD
+          echo "commit=$(git -C openwrt rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          ln -s /workdir/openwrt "$GITHUB_WORKSPACE/openwrt"
+          git -C openwrt log -1 --oneline
+
+      - name: Configure daeuniverse feed and install Honk package
+        working-directory: openwrt
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' 'src-git daeuniverse https://github.com/daeuniverse/openwrt-packages.git' >> feeds.conf.default
+          ./scripts/feeds update daeuniverse
+          ./scripts/feeds install honk
+          test -f feeds/daeuniverse/honk/Makefile
+          git clone --branch v0.1.0-beta.7 https://github.com/daeuniverse/honk.git feeds/daeuniverse/honk/src
+          test -f feeds/daeuniverse/honk/src/rust-toolchain.toml
+          test -f feeds/daeuniverse/honk/src/crates/honk-ebpf/rust-toolchain.toml
+          echo "Honk source commit: $(git -C feeds/daeuniverse/honk/src rev-parse HEAD)"
+          echo "Feed source commit: $(git -C feeds/daeuniverse rev-parse HEAD)"
+
+      - name: Read Honk-pinned Rust toolchains
+        id: honk_toolchains
+        working-directory: openwrt/feeds/daeuniverse/honk/src
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import pathlib
+          import re
+
+          for key, path in (
+              ("stable", pathlib.Path("rust-toolchain.toml")),
+              ("nightly", pathlib.Path("crates/honk-ebpf/rust-toolchain.toml")),
+          ):
+              text = path.read_text()
+              channel = re.search(r'''(?m)^\s*channel\s*=\s*["']([^"']+)["']''', text)
+              if not channel:
+                  raise SystemExit(f"Missing channel in {path}")
+              print(f"{key}={channel.group(1)}")
+              print(f"{key}_components=" + " ".join(
+                  re.findall(r'''["']([^"']+)["']''',
+                             (re.search(r'''(?ms)^\s*components\s*=\s*\[(.*?)\]''', text) or [None, ""])[1])
+              ))
+          PY
+          cat "$GITHUB_OUTPUT"
+
+      - name: Install Honk Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ steps.honk_toolchains.outputs.stable }}
+          target: x86_64-unknown-linux-musl
+
+      - name: Install Honk Rust nightly toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ steps.honk_toolchains.outputs.nightly }}
+          components: rust-src, llvm-tools
+
+      - name: Install Honk native build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y clang llvm libbpf-dev pkg-config cmake libclang-dev zstd             build-essential bzip2 perl python3 rsync unzip git ca-certificates file
+
+      - name: Install pinned bpf-linker
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="0.11.0"
+          sha256="10f62ba9ab7e544d538370552660efcb4f1a19153d5752bbf0f6b51f3bada450"
+          archive="$RUNNER_TEMP/bpf-linker.tar.zst"
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/aya-rs/bpf-linker/releases/download/v$version/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
+          echo "$sha256  $archive" | sha256sum -c -
+          zstd -dc "$archive" | tar -xf - -C "$HOME/.cargo/bin"
+          "$HOME/.cargo/bin/bpf-linker" --version
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Configure minimal x86_64 OpenWrt build
+        working-directory: openwrt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > .config <<'EOF'
+          CONFIG_TARGET_x86=y
+          CONFIG_TARGET_x86_64=y
+          CONFIG_TARGET_KERNEL_PARTSIZE=16
+          CONFIG_KERNEL_FTRACE=y
+          CONFIG_KERNEL_BPF_EVENTS=y
+          CONFIG_KERNEL_FUNCTION_TRACER=y
+          CONFIG_KERNEL_DYNAMIC_FTRACE=y
+          CONFIG_KERNEL_DEBUG_INFO=y
+          CONFIG_KERNEL_DEBUG_INFO_BTF=y
+          CONFIG_KERNEL_XDP_SOCKETS=y
+          EOF
+          make defconfig
+          for option in CONFIG_TARGET_x86 CONFIG_TARGET_x86_64 CONFIG_KERNEL_DEBUG_INFO_BTF CONFIG_KERNEL_XDP_SOCKETS; do
+            grep -qx "${option}=y" .config || {
+              echo "::error::Required config missing after defconfig: ${option}=y"
+              exit 1
+            }
+          done
+          grep -E '^(CONFIG_TARGET_x86|CONFIG_KERNEL_(FTRACE|BPF_EVENTS|FUNCTION_TRACER|DYNAMIC_FTRACE|DEBUG_INFO|DEBUG_INFO_BTF|XDP_SOCKETS))=y$' .config
+
+      - name: Diagnose Rust target and toolchain selection
+        working-directory: openwrt/feeds/daeuniverse/honk/src
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "=== Host ==="
+          uname -a
+          df -hT
+          echo "=== Toolchains ==="
+          rustup show
+          rustup target list --toolchain ${{ steps.honk_toolchains.outputs.stable }} --installed
+          rustc +${{ steps.honk_toolchains.outputs.stable }} -vV
+          cargo +${{ steps.honk_toolchains.outputs.stable }} -vV
+          rustc +${{ steps.honk_toolchains.outputs.nightly }} -vV
+          echo "=== Stable target libdir ==="
+          stable_sysroot="$(rustc +${{ steps.honk_toolchains.outputs.stable }} --print sysroot)"
+          stable_libdir="$(rustc +${{ steps.honk_toolchains.outputs.stable }} --print target-libdir --target x86_64-unknown-linux-musl)"
+          echo "sysroot=$stable_sysroot"
+          echo "target_libdir=$stable_libdir"
+          ls -lah "$stable_libdir"
+          find "$stable_libdir" -maxdepth 1 \( -name 'libcore-*.rlib' -o -name 'libstd-*.rlib' \) -print
+          echo "=== Root and eBPF toolchain files ==="
+          cat rust-toolchain.toml
+          cat crates/honk-ebpf/rust-toolchain.toml
+
+      - name: Compile only the Honk OpenWrt package
+        working-directory: openwrt
+        shell: bash
+        env:
+          HONK_STABLE: ${{ steps.honk_toolchains.outputs.stable }}
+          HONK_NIGHTLY: ${{ steps.honk_toolchains.outputs.nightly }}
+        run: |
+          set -euo pipefail
+          {
+            echo "=== OpenWrt ==="
+            git rev-parse HEAD
+            echo "=== Feed and Honk source ==="
+            git -C feeds/daeuniverse rev-parse HEAD
+            git -C feeds/daeuniverse/honk/src rev-parse HEAD
+            echo "=== Make target ==="
+            make package/feeds/daeuniverse/honk/compile V=s -j2
+          } 2>&1 | tee "$GITHUB_WORKSPACE/honk-build.log"
+
+      - name: Upload Honk diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: honk-only-diagnostic-log
+          path: honk-build.log
+          if-no-files-found: ignore
+          retention-days: 14
