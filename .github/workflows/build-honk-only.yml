@@ -194,6 +194,41 @@ jobs:
             staging_dir/host/bin/libdeflate-gzip --version || true
           } 2>&1 | tee "$GITHUB_WORKSPACE/openwrt-host-tools.log"
 
+      - name: Prepare target kernel build tree
+        working-directory: openwrt
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "=== Prepare target kernel ==="
+            make target/linux/prepare V=s -j2
+            echo "=== Compile target kernel ==="
+            make target/linux/compile V=s -j2
+            echo "=== Verify kernel build metadata ==="
+            find build_dir/target-* -path '*/linux-*/linux-*/.config' -type f -print
+          } 2>&1 | tee "$GITHUB_WORKSPACE/target-kernel-build.log"
+
+      - name: Verify Rustup toolchain override for Honk
+        working-directory: openwrt/feeds/daeuniverse/honk/src
+        shell: bash
+        env:
+          HONK_STABLE: \${{ steps.honk_toolchains.outputs.stable }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          export RUSTUP_TOOLCHAIN="$HONK_STABLE"
+          export RUSTC="$HOME/.cargo/bin/rustc"
+          export CARGO="$HOME/.cargo/bin/cargo"
+          command -v cargo
+          command -v rustc
+          cargo -Vv
+          rustc -vV
+          rustc --print sysroot
+          target_libdir="$(rustc --print target-libdir --target x86_64-unknown-linux-musl)"
+          echo "target_libdir=$target_libdir"
+          test -d "$target_libdir"
+          find "$target_libdir" -maxdepth 1 -type f -name 'libcore-*.rlib' -print -quit | grep -q .
+
       - name: Compile only the Honk OpenWrt package
         working-directory: openwrt
         shell: bash
@@ -208,6 +243,15 @@ jobs:
             echo "=== Feed and Honk source ==="
             git -C feeds/daeuniverse rev-parse HEAD
             git -C feeds/daeuniverse/honk/src rev-parse HEAD
+            echo "=== Rustup toolchain override ==="
+            export PATH="$HOME/.cargo/bin:$PATH"
+            export RUSTUP_TOOLCHAIN="$HONK_STABLE"
+            export RUSTC="$HOME/.cargo/bin/rustc"
+            export CARGO="$HOME/.cargo/bin/cargo"
+            command -v cargo
+            command -v rustc
+            cargo -Vv
+            rustc -vV
             echo "=== Make target ==="
             make package/feeds/daeuniverse/honk/compile V=s -j2
           } 2>&1 | tee "$GITHUB_WORKSPACE/honk-build.log"
