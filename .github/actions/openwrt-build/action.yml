@@ -270,6 +270,70 @@ runs:
         toolchain: ${{ steps.honk_toolchains.outputs.nightly }}
         components: rust-src, llvm-tools
 
+    - name: Diagnose Honk Rust target and build-time toolchain
+      shell: bash
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        echo "===== DAEUNIVERSE FEED REVISION ====="
+        git -C feeds/daeuniverse rev-parse HEAD || true
+        echo "===== INSTALLED STABLE TARGETS ====="
+        rustup target list --toolchain 1.100.0 --installed
+        echo "===== STABLE SYSROOT AND MUSL TARGET LIBDIR ====="
+        stable_sysroot="$(rustc +1.100.0 --print sysroot)"
+        stable_libdir="$(rustc +1.100.0 --print target-libdir --target x86_64-unknown-linux-musl)"
+        printf 'stable_sysroot=%s\nstable_target_libdir=%s\n' "$stable_sysroot" "$stable_libdir"
+        if [[ -d "$stable_libdir" ]]; then
+          find "$stable_libdir" -maxdepth 1 -type f \( -name 'libcore-*.rlib' -o -name 'libstd-*.rlib' \) -printf '%f\n' | sort
+        else
+          echo "TARGET_LIBDIR_MISSING"
+        fi
+        echo "===== TOOLCHAIN VERSIONS ====="
+        rustc +1.100.0 -vV
+        cargo +1.100.0 -vV
+        rustc +nightly-2026-10-20 -vV
+        echo "===== HONK SOURCE TOOLCHAIN OVERRIDES ====="
+        for f in feeds/daeuniverse/honk/src/rust-toolchain.toml feeds/daeuniverse/honk/src/crates/honk-ebpf/rust-toolchain.toml; do
+          if [[ -f "$f" ]]; then
+            echo "--- $f"
+            cat "$f"
+          else
+            echo "MISSING: $f"
+          fi
+        done
+        echo "===== PATCH BUILD-TIME DIAGNOSTICS INTO HONK BUILD SCRIPT ====="
+        python3 - <<'PY'
+        from pathlib import Path
+
+        path = Path("feeds/daeuniverse/honk/build.sh")
+        content = path.read_text()
+        anchor = '  cargo build --release -p honk-core --features ebpf,native-ui --target "${target}"'
+        diagnostic = '''  echo "===== HONK BUILD-TIME RUST DIAGNOSTICS ====="
+          printf 'pwd=%s\\n' "$PWD"
+          printf 'PATH=%s\\n' "$PATH"
+          command -v cargo || true
+          command -v rustc || true
+          cargo -vV || true
+          rustc -vV || true
+          rustup show active-toolchain || true
+          rustc --print sysroot || true
+          rustc --print target-libdir --target "${target}" || true
+          rustc +1.100.0 --print target-libdir --target "${target}" || true
+          if [[ -f rust-toolchain.toml ]]; then cat rust-toolchain.toml; else echo "NO ROOT rust-toolchain.toml IN BUILD DIR"; fi
+          active_libdir="$(rustc --print target-libdir --target "${target}" 2>/dev/null || true)"
+          if [[ -n "$active_libdir" && -d "$active_libdir" ]]; then
+            find "$active_libdir" -maxdepth 1 -type f \\( -name 'libcore-*.rlib' -o -name 'libstd-*.rlib' \\) -printf '%f\\n' | sort
+          else
+            echo "ACTIVE_TARGET_LIBDIR_MISSING"
+          fi
+          echo "===== END HONK BUILD-TIME RUST DIAGNOSTICS ====="
+        ''' + anchor
+        if content.count(anchor) != 1:
+            raise SystemExit(f"Expected exactly one Cargo build command; found {content.count(anchor)}")
+        path.write_text(content.replace(anchor, diagnostic, 1))
+        print("Inserted build-time Rust diagnostics before honk-core Cargo build")
+        PY
+
     - name: Install Honk build dependencies
       shell: bash
       run: |
