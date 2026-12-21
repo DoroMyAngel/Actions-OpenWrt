@@ -272,7 +272,6 @@ jobs:
             target-kernel-build.log
           if-no-files-found: ignore
           retention-days: 14
- .config
 
       - name: Diagnose Rust target and toolchain selection
         working-directory: openwrt/feeds/daeuniverse/honk/src
