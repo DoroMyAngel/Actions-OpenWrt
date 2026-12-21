@@ -58,7 +58,10 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s\n' 'src-git daeuniverse https://github.com/daeuniverse/openwrt-packages.git' >> feeds.conf.default
+          ./scripts/feeds update packages
           ./scripts/feeds update daeuniverse
+          ./scripts/feeds install v2ray-geoip
+          ./scripts/feeds install v2ray-geosite
           ./scripts/feeds install honk
           test -f feeds/daeuniverse/honk/Makefile
           git clone --branch v0.1.0-beta.7 https://github.com/daeuniverse/honk.git feeds/daeuniverse/honk/src
