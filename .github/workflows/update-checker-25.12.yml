@@ -3,7 +3,7 @@
 # Tracks the newest official v25.12.x stable tag, excluding snapshots and prereleases.
 #
 
-name: Update Checker 25.12.x
+name: Update Checker 25.12
 
 on:
   workflow_dispatch:
@@ -94,8 +94,6 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           OPENWRT_SERIES: "25.12"
           UPSTREAM_VERSION: ${{ steps.upstream.outputs.stable_tag }}
-          UPSTREAM_COMMIT: ${{ steps.upstream.outputs.commit }}
-          SOURCE_BRANCH: "main"
         shell: bash
         run: |
           set -euo pipefail
@@ -110,9 +108,8 @@ jobs:
             version_label="稳定版本"
           fi
 
-          message=$(printf '🚀 OpenWrt 上游更新通知\n\n状态：已检测到更新并触发自动编译\n仓库：%s\n源码系列：%s\n%s：%s\n上游 Commit：%s\n配置分支：%s\n工作流：Update Checker 25.12.x\n运行编号：%s\n\n运行链接：%s' \
-            "openwrt/openwrt" "$OPENWRT_SERIES" "$version_label" "$UPSTREAM_VERSION" "$UPSTREAM_COMMIT" "$SOURCE_BRANCH" "$GITHUB_RUN_NUMBER" \
-            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
+          message=$(printf '🚀 OpenWrt 上游更新通知\n\n状态：已检测到更新并触发自动编译\n仓库：%s\n源码系列：%s\n%s：%s\n工作流：Update Checker 25.12' \
+            "openwrt/openwrt" "$OPENWRT_SERIES" "$version_label" "$UPSTREAM_VERSION")
 
           payload=$(jq -n --arg chat_id "$TELEGRAM_CHAT_ID" --arg text "$message" \
             '{chat_id: $chat_id, text: $text, disable_web_page_preview: true}')
