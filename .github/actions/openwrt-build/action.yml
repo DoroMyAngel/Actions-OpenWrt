@@ -458,6 +458,7 @@ runs:
       env:
         FIRMWARE_VARIANT: ${{ inputs.variant }}
         SOURCE_REF: ${{ inputs.source_ref }}
+        HONK_STABLE_TOOLCHAIN: ${{ steps.honk_toolchains.outputs.stable }}
       working-directory: openwrt
       run: |
         set -euo pipefail
@@ -472,11 +473,16 @@ runs:
           command -v rustc
           cargo -Vv
           rustc -vV
-          rustc --print sysroot
-          target_libdir="$(rustc --print target-libdir --target x86_64-unknown-linux-musl)"
+          echo "=== Verify musl target in Honk stable toolchain: $HONK_STABLE_TOOLCHAIN ==="
+          stable_sysroot="$(rustup run "$HONK_STABLE_TOOLCHAIN" rustc --print sysroot)"
+          stable_rustc_version="$(rustup run "$HONK_STABLE_TOOLCHAIN" rustc --version)"
+          target_libdir="$stable_sysroot/lib/rustlib/x86_64-unknown-linux-musl/lib"
+          echo "Stable compiler: $stable_rustc_version"
+          echo "Stable sysroot: $stable_sysroot"
           echo "Stable musl target libdir: $target_libdir"
           test -d "$target_libdir"
           find "$target_libdir" -maxdepth 1 -type f -name 'libcore-*.rlib' -print -quit | grep -q .
+          find "$target_libdir" -maxdepth 1 -type f -name 'libstd-*.rlib' -print -quit | grep -q .
         fi
 
         echo "$(nproc) thread compile"
