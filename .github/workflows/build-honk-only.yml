@@ -135,6 +135,7 @@ jobs:
           CONFIG_TARGET_x86_64=y
           CONFIG_TARGET_KERNEL_PARTSIZE=16
           CONFIG_PACKAGE_honk=y
+          CONFIG_PACKAGE_vmlinux-btf-builtin=y
           CONFIG_KERNEL_FTRACE=y
           CONFIG_KERNEL_BPF_EVENTS=y
           CONFIG_KERNEL_FUNCTION_TRACER=y
@@ -145,13 +146,133 @@ jobs:
           CONFIG_KERNEL_XDP_SOCKETS=y
           EOF
           make defconfig
-          for option in CONFIG_TARGET_x86 CONFIG_TARGET_x86_64 CONFIG_PACKAGE_honk CONFIG_KERNEL_DEBUG_INFO_BTF CONFIG_KERNEL_XDP_SOCKETS; do
+          for option in CONFIG_TARGET_x86 CONFIG_TARGET_x86_64 CONFIG_PACKAGE_honk CONFIG_PACKAGE_vmlinux-btf-builtin CONFIG_KERNEL_FTRACE CONFIG_KERNEL_BPF_EVENTS CONFIG_KERNEL_FUNCTION_TRACER CONFIG_KERNEL_DYNAMIC_FTRACE CONFIG_KERNEL_DEBUG_INFO CONFIG_KERNEL_DEBUG_INFO_BTF CONFIG_KERNEL_XDP_SOCKETS; do
             grep -qx "${option}=y" .config || {
               echo "::error::Required config missing after defconfig: ${option}=y"
               exit 1
             }
           done
-          grep -E '^(CONFIG_TARGET_x86|CONFIG_KERNEL_(FTRACE|BPF_EVENTS|FUNCTION_TRACER|DYNAMIC_FTRACE|DEBUG_INFO|DEBUG_INFO_BTF|XDP_SOCKETS))=y$' .config
+          grep -qx '# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set' .config
+          if grep -qx 'CONFIG_PACKAGE_vmlinux-btf=y' .config; then
+            echo "::error::Unexpected vmlinux-btf package selected; use vmlinux-btf-builtin"
+            exit 1
+          fi
+          grep -E '^(CONFIG_TARGET_x86|CONFIG_PACKAGE_(honk|vmlinux-btf-builtin)|CONFIG_KERNEL_(FTRACE|BPF_EVENTS|FUNCTION_TRACER|DYNAMIC_FTRACE|DEBUG_INFO|DEBUG_INFO_BTF|XDP_SOCKETS))=y
+
+      - name: Diagnose Rust target and toolchain selection
+        working-directory: openwrt/feeds/daeuniverse/honk/src
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "=== Host ==="
+          uname -a
+          df -hT
+          echo "=== Toolchains ==="
+          rustup show
+          rustup target list --toolchain ${{ steps.honk_toolchains.outputs.stable }} --installed
+          rustc +${{ steps.honk_toolchains.outputs.stable }} -vV
+          cargo +${{ steps.honk_toolchains.outputs.stable }} -vV
+          rustc +${{ steps.honk_toolchains.outputs.nightly }} -vV
+          echo "=== Stable target libdir ==="
+          stable_sysroot="$(rustc +${{ steps.honk_toolchains.outputs.stable }} --print sysroot)"
+          stable_libdir="$(rustc +${{ steps.honk_toolchains.outputs.stable }} --print target-libdir --target x86_64-unknown-linux-musl)"
+          echo "sysroot=$stable_sysroot"
+          echo "target_libdir=$stable_libdir"
+          ls -lah "$stable_libdir"
+          find "$stable_libdir" -maxdepth 1 \( -name 'libcore-*.rlib' -o -name 'libstd-*.rlib' \) -print
+          echo "=== Root and eBPF toolchain files ==="
+          cat rust-toolchain.toml
+          cat crates/honk-ebpf/rust-toolchain.toml
+
+      - name: Build OpenWrt host tools and toolchain
+        working-directory: openwrt
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "=== Build OpenWrt host tools ==="
+            make tools/install V=s -j2
+            echo "=== Build OpenWrt toolchain ==="
+            make toolchain/install V=s -j2
+            echo "=== Verify required host utilities ==="
+            test -x staging_dir/host/bin/openssl
+            test -x staging_dir/host/bin/libdeflate-gzip
+            staging_dir/host/bin/openssl version
+            staging_dir/host/bin/libdeflate-gzip --version || true
+          } 2>&1 | tee "$GITHUB_WORKSPACE/openwrt-host-tools.log"
+
+      - name: Prepare target kernel build tree
+        working-directory: openwrt
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "=== Prepare target kernel ==="
+            make target/linux/prepare V=s -j2
+            echo "=== Compile target kernel ==="
+            make target/linux/compile V=s -j2
+            echo "=== Verify kernel build metadata ==="
+            find build_dir/target-* -path '*/linux-*/linux-*/.config' -type f -print
+          } 2>&1 | tee "$GITHUB_WORKSPACE/target-kernel-build.log"
+
+      - name: Verify Rustup toolchain override for Honk
+        working-directory: openwrt/feeds/daeuniverse/honk/src
+        shell: bash
+        env:
+          HONK_STABLE: \${{ steps.honk_toolchains.outputs.stable }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          export RUSTC="$HOME/.cargo/bin/rustc"
+          export CARGO="$HOME/.cargo/bin/cargo"
+          command -v cargo
+          command -v rustc
+          cargo -Vv
+          rustc -vV
+          rustc --print sysroot
+          target_libdir="$(rustc --print target-libdir --target x86_64-unknown-linux-musl)"
+          echo "target_libdir=$target_libdir"
+          test -d "$target_libdir"
+          find "$target_libdir" -maxdepth 1 -type f -name 'libcore-*.rlib' -print -quit | grep -q .
+
+      - name: Compile only the Honk OpenWrt package
+        working-directory: openwrt
+        shell: bash
+        env:
+          HONK_STABLE: ${{ steps.honk_toolchains.outputs.stable }}
+          HONK_NIGHTLY: ${{ steps.honk_toolchains.outputs.nightly }}
+        run: |
+          set -euo pipefail
+          {
+            echo "=== OpenWrt ==="
+            git rev-parse HEAD
+            echo "=== Feed and Honk source ==="
+            git -C feeds/daeuniverse rev-parse HEAD
+            git -C feeds/daeuniverse/honk/src rev-parse HEAD
+            echo "=== Rustup toolchain override ==="
+            export PATH="$HOME/.cargo/bin:$PATH"
+            export RUSTC="$HOME/.cargo/bin/rustc"
+            export CARGO="$HOME/.cargo/bin/cargo"
+            command -v cargo
+            command -v rustc
+            cargo -Vv
+            rustc -vV
+            echo "=== Make target ==="
+            make package/feeds/daeuniverse/honk/compile V=s -j2
+          } 2>&1 | tee "$GITHUB_WORKSPACE/honk-build.log"
+
+      - name: Upload Honk diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: honk-only-diagnostic-log
+          path: |
+            honk-build.log
+            openwrt-host-tools.log
+            target-kernel-build.log
+          if-no-files-found: ignore
+          retention-days: 14
+ .config
 
       - name: Diagnose Rust target and toolchain selection
         working-directory: openwrt/feeds/daeuniverse/honk/src
