@@ -108,7 +108,7 @@ jobs:
             version_label="稳定版本"
           fi
 
-          message=$(printf '🚀 OpenWrt 上游更新通知\n\n状态：已检测到更新并触发自动编译\n仓库：%s\n源码系列：%s\n%s：%s\n工作流：Update Checker 25.12' \
+          message=$(printf '🚀 OpenWrt 25.12 更新通知\n\n状态：已检测到更新并触发自动编译\n仓库：%s\n源码系列：%s\n%s：%s\n工作流：Update Checker 25.12' \
             "openwrt/openwrt" "$OPENWRT_SERIES" "$version_label" "$UPSTREAM_VERSION")
 
           payload=$(jq -n --arg chat_id "$TELEGRAM_CHAT_ID" --arg text "$message" \
