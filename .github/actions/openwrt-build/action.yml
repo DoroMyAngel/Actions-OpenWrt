@@ -234,63 +234,42 @@ runs:
         "$GITHUB_WORKSPACE/$DIY_P2_SH"
 
 
-    - name: Install Honk toolchains only when missing
+    - name: Export Honk Rust toolchain versions
       shell: bash
       working-directory: openwrt/feeds/daeuniverse/honk/src
       run: |
         set -euo pipefail
-        stable="$(awk -F '"' '/^[[:space:]]*channel[[:space:]]*=/ {print $2; exit}' rust-toolchain.toml)"
-        ebpf="$(awk -F '"' '/^[[:space:]]*channel[[:space:]]*=/ {print $2; exit}' crates/honk-ebpf/rust-toolchain.toml)"
-        test -n "$stable"
-        test -n "$ebpf"
-        install_if_missing() {
-          local toolchain="$1"
-          shift
-          if rustup toolchain list | awk '{print $1}' | grep -Eq "^${toolchain}(-|$)"; then
-            echo "Rust toolchain already installed: $toolchain"
-          else
-            echo "Installing missing Rust toolchain: $toolchain"
-            rustup toolchain install "$toolchain" --profile minimal "$@"
-          fi
+        python3 - <<'PY' >> "$GITHUB_ENV"
+        import pathlib
+        import re
+
+        configs = {
+            "HONK_STABLE_TOOLCHAIN": pathlib.Path("rust-toolchain.toml"),
+            "HONK_NIGHTLY_TOOLCHAIN": pathlib.Path("crates/honk-ebpf/rust-toolchain.toml"),
         }
-        install_if_missing "$stable"
-        install_if_missing "$ebpf" --component rust-src --component llvm-tools
-        # Ensure components requested by Honk's own toolchain files exist.
-        for component in rustfmt clippy; do
-          if ! rustup component list --toolchain "$stable" --installed | grep -Eq "^$component([[:space:]]|$)"; then
-            rustup component add "$component" --toolchain "$stable"
-          fi
-        done
-        for component in rust-src llvm-tools; do
-          if ! rustup component list --toolchain "$ebpf" --installed | grep -Eq "^$component([[:space:]]|$)"; then
-            rustup component add "$component" --toolchain "$ebpf"
-          fi
-        done
-        target=x86_64-unknown-linux-musl
-        if ! rustup target list --toolchain "$stable" --installed | grep -Fxq "$target"; then
-          rustup target add "$target" --toolchain "$stable"
-        fi
-        rustup run "$stable" rustc -vV
-        target_libdir="$(rustup run "$stable" rustc --print target-libdir --target "$target")"
-        echo "Stable target libdir: $target_libdir"
-        echo "Stable target libraries:"
-        ls -lah "$target_libdir"
-        test -s "$target_libdir/libcore-"*.rlib
-        test -s "$target_libdir/libstd-"*.rlib
-        printf 'pub fn honk_target_probe() -> u8 { 0 }\n' | \
-          rustup run "$stable" rustc --crate-name honk_target_probe --crate-type lib \
-            --target "$target" --emit metadata -o "$RUNNER_TEMP/honk-target-probe.rmeta" -
-        echo "Rust target compile probe succeeded: $target"
-        echo "Cargo/Rust command resolution from Honk source directory:"
-        cd "$GITHUB_WORKSPACE/openwrt/feeds/daeuniverse/honk/src"
-        printf 'PATH cargo: '; command -v cargo
-        printf 'PATH rustc: '; command -v rustc
-        cargo --version
-        rustc -vV
-        rustup show active-toolchain
-        rustc --print sysroot
-        rustc --print target-libdir --target "$target"
-        rustup run "$ebpf" rustc -vV
+        for key, path in configs.items():
+            text = path.read_text()
+            match = re.search(r'''(?m)^\s*channel\s*=\s*["']([^"']+)["']''', text)
+            if not match:
+                raise SystemExit(f"ERROR: missing channel in {path}")
+            print(f"{key}={match.group(1)}")
+        PY
+        echo "Honk Stable toolchain: $HONK_STABLE_TOOLCHAIN"
+        echo "Honk eBPF Nightly toolchain: $HONK_NIGHTLY_TOOLCHAIN"
+
+    # Reuse the installer from the last known successful build; only versions are read from Honk.
+    - name: Install Honk Rust stable toolchain
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: ${{ env.HONK_STABLE_TOOLCHAIN }}
+        target: x86_64-unknown-linux-musl
+
+    - name: Install Honk Rust nightly toolchain
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: ${{ env.HONK_NIGHTLY_TOOLCHAIN }}
+        components: rust-src, llvm-tools
+
     - name: Install Honk build dependencies
       shell: bash
       run: |
