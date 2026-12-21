@@ -271,7 +271,25 @@ runs:
           rustup target add "$target" --toolchain "$stable"
         fi
         rustup run "$stable" rustc -vV
-        rustup run "$stable" rustc --print target-libdir --target "$target"
+        target_libdir="$(rustup run "$stable" rustc --print target-libdir --target "$target")"
+        echo "Stable target libdir: $target_libdir"
+        echo "Stable target libraries:"
+        ls -lah "$target_libdir"
+        test -s "$target_libdir/libcore-"*.rlib
+        test -s "$target_libdir/libstd-"*.rlib
+        printf 'pub fn honk_target_probe() -> u8 { 0 }\n' | \
+          rustup run "$stable" rustc --crate-name honk_target_probe --crate-type lib \
+            --target "$target" --emit metadata -o "$RUNNER_TEMP/honk-target-probe.rmeta" -
+        echo "Rust target compile probe succeeded: $target"
+        echo "Cargo/Rust command resolution from Honk source directory:"
+        cd "$GITHUB_WORKSPACE/openwrt/feeds/daeuniverse/honk/src"
+        printf 'PATH cargo: '; command -v cargo
+        printf 'PATH rustc: '; command -v rustc
+        cargo --version
+        rustc -vV
+        rustup show active-toolchain
+        rustc --print sysroot
+        rustc --print target-libdir --target "$target"
         rustup run "$ebpf" rustc -vV
     - name: Install Honk build dependencies
       shell: bash
