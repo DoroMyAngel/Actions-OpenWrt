@@ -132,8 +132,6 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           UPSTREAM_VERSION: ${{ steps.upstream.outputs.kernel_version }}
-          UPSTREAM_COMMIT: ${{ steps.upstream.outputs.commit }}
-          PATCH_DIGEST: ${{ steps.upstream.outputs.patch_digest }}
         shell: bash
         run: |
           set -euo pipefail
@@ -142,9 +140,8 @@ jobs:
             exit 0
           fi
 
-          message=$(printf '🚀 OpenWrt SNAPSHOT 上游更新通知\n\n状态：已检测到尚未成功编译的上游 Commit，已触发构建\n仓库：openwrt/openwrt\n源码分支：main\n内核版本（参考）：%s\n上游 Commit：%s\n自定义 PR 清单 SHA256：%s\n配置分支：main\n工作流：Update Checker SNAPSHOT\n运行编号：%s\n\n运行链接：%s' \
-            "$UPSTREAM_VERSION" "$UPSTREAM_COMMIT" "$PATCH_DIGEST" "$GITHUB_RUN_NUMBER" \
-            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
+          message=$(printf '🚀 OpenWrt SNAPSHOT 上游更新通知\\n\\n状态：已检测到尚未成功编译的上游 Commit，已触发构建\\n仓库：openwrt/openwrt\\n源码分支：main\\n内核版本（参考）：%s\\n工作流：Update Checker SNAPSHOT' \\
+            "$UPSTREAM_VERSION")
 
           payload=$(jq -n --arg chat_id "$TELEGRAM_CHAT_ID" --arg text "$message" \
             '{chat_id: $chat_id, text: $text, disable_web_page_preview: true}')
