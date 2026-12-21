@@ -1,6 +1,9 @@
 name: Build Honk Only (Diagnostics)
 
 on:
+  push:
+    branches:
+      - diagnostics/honk-only-build
   workflow_dispatch:
     inputs:
       source_ref:
