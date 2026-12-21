@@ -188,7 +188,7 @@ jobs:
 
         source_version="${SOURCE_VERSION:-未完成版本识别}"
         kernel_version="${FULL_KERNEL_VERSION:-未生成（编译失败或未识别）}"
-        message=$(printf '📦 OpenWrt 固件编译结果\\n\\n状态：%s\\n仓库：%s\\n源码系列：%s\\n内核版本：%s\\n源码版本：%s\\n工作流：Build 25.12' \\
+        message=$(printf '📦 OpenWrt 固件编译结果\n\n状态：%s\n仓库：%s\n源码系列：%s\n内核版本：%s\n源码版本：%s\n工作流：Build 25.12' \
           "$status_text" "$GITHUB_REPOSITORY" "$OPENWRT_SERIES" "$kernel_version" "$source_version")
 
         payload=$(jq -n --arg chat_id "$TELEGRAM_CHAT_ID" --arg text "$message" \
