@@ -235,17 +235,18 @@ runs:
 
 
     - name: Export Honk Rust toolchain versions
+      id: honk_toolchains
       shell: bash
       working-directory: openwrt/feeds/daeuniverse/honk/src
       run: |
         set -euo pipefail
-        python3 - <<'PY' >> "$GITHUB_ENV"
+        python3 - <<'PY' >> "$GITHUB_OUTPUT"
         import pathlib
         import re
 
         configs = {
-            "HONK_STABLE_TOOLCHAIN": pathlib.Path("rust-toolchain.toml"),
-            "HONK_NIGHTLY_TOOLCHAIN": pathlib.Path("crates/honk-ebpf/rust-toolchain.toml"),
+            "stable": pathlib.Path("rust-toolchain.toml"),
+            "nightly": pathlib.Path("crates/honk-ebpf/rust-toolchain.toml"),
         }
         for key, path in configs.items():
             text = path.read_text()
@@ -254,20 +255,19 @@ runs:
                 raise SystemExit(f"ERROR: missing channel in {path}")
             print(f"{key}={match.group(1)}")
         PY
-        echo "Honk Stable toolchain: $HONK_STABLE_TOOLCHAIN"
-        echo "Honk eBPF Nightly toolchain: $HONK_NIGHTLY_TOOLCHAIN"
+        echo "Honk toolchain versions exported for the following installer steps"
 
     # Reuse the installer from the last known successful build; only versions are read from Honk.
     - name: Install Honk Rust stable toolchain
       uses: dtolnay/rust-toolchain@stable
       with:
-        toolchain: ${{ env.HONK_STABLE_TOOLCHAIN }}
+        toolchain: ${{ steps.honk_toolchains.outputs.stable }}
         target: x86_64-unknown-linux-musl
 
     - name: Install Honk Rust nightly toolchain
       uses: dtolnay/rust-toolchain@stable
       with:
-        toolchain: ${{ env.HONK_NIGHTLY_TOOLCHAIN }}
+        toolchain: ${{ steps.honk_toolchains.outputs.nightly }}
         components: rust-src, llvm-tools
 
     - name: Install Honk build dependencies
