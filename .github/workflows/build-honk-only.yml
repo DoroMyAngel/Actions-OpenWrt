@@ -177,6 +177,23 @@ jobs:
           cat rust-toolchain.toml
           cat crates/honk-ebpf/rust-toolchain.toml
 
+      - name: Build OpenWrt host tools and toolchain
+        working-directory: openwrt
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "=== Build OpenWrt host tools ==="
+            make tools/install V=s -j2
+            echo "=== Build OpenWrt toolchain ==="
+            make toolchain/install V=s -j2
+            echo "=== Verify required host utilities ==="
+            test -x staging_dir/host/bin/openssl
+            test -x staging_dir/host/bin/libdeflate-gzip
+            staging_dir/host/bin/openssl version
+            staging_dir/host/bin/libdeflate-gzip --version || true
+          } 2>&1 | tee "$GITHUB_WORKSPACE/openwrt-host-tools.log"
+
       - name: Compile only the Honk OpenWrt package
         working-directory: openwrt
         shell: bash
@@ -200,6 +217,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: honk-only-diagnostic-log
-          path: honk-build.log
+          path: |
+            honk-build.log
+            openwrt-host-tools.log
           if-no-files-found: ignore
           retention-days: 14
