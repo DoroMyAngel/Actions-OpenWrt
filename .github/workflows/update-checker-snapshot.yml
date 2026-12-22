@@ -1,6 +1,6 @@
 #
-# OpenWrt upstream commit update checker
-# Builds each new upstream main commit once, with pinned local PR commits.
+# OpenWrt SNAPSHOT kernel version update checker
+# Builds only when the upstream Linux kernel version changes.
 #
 
 name: Update Checker SNAPSHOT
@@ -45,7 +45,7 @@ jobs:
           git -C upstream checkout --detach FETCH_HEAD
           commit="$(git -C upstream rev-parse HEAD)"
 
-          # Keep the kernel version in notifications for reference only.
+          # The kernel version is the sole automatic build trigger.
           patchver="$(sed -nE 's/^[[:space:]]*KERNEL_PATCHVER[[:space:]]*[:?+]?=[[:space:]]*([^[:space:]#]+).*/\1/p' upstream/target/linux/x86/Makefile | head -n1)"
           if [[ -z "$patchver" ]]; then
             echo "::error::Unable to determine KERNEL_PATCHVER from target/linux/x86/Makefile"
@@ -76,8 +76,9 @@ jobs:
             exit 1
           fi
           patch_digest="$(cat "$patch_manifest" "$patch_file" | sha256sum | awk '{print $1}')"
-          # Include local patch content so a patch change triggers a new build.
-          cache_key="snapshot-success-${kernel_version}-${patch_digest:0:12}"
+          # Cache success by kernel version only. Patch content is still passed
+          # to the build for integrity verification, but does not trigger a build.
+          cache_key="snapshot-success-${kernel_version}"
 
           {
             echo "commit=$commit"
@@ -98,9 +99,13 @@ jobs:
         with:
           path: .snapshot-build-success
           key: ${{ steps.upstream.outputs.cache_key }}
+          # Read markers written by the previous cache-key format so this
+          # change does not cause a one-time rebuild of the current kernel.
+          restore-keys: |
+            snapshot-success-${{ steps.upstream.outputs.kernel_version }}-
 
       - name: Trigger Build SNAPSHOT
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-matched-key == ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SOURCE_REF: ${{ steps.upstream.outputs.commit }}
@@ -120,14 +125,16 @@ jobs:
             "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/build-snapshot.yml/dispatches" \
             -d "$payload"
 
-      - name: Report already-built commit
-        if: steps.cache.outputs.cache-hit == 'true'
+      - name: Report kernel version already built
+        if: steps.cache.outputs.cache-matched-key != ''
         run: |
-          echo "Upstream commit and pinned PR manifest already have a successful build."
-          echo "Commit: ${{ steps.upstream.outputs.commit }}"
+          echo "This Linux kernel version already has a successful build."
+          echo "Kernel version: ${{ steps.upstream.outputs.kernel_version }}"
+          echo "Latest upstream commit (not a build trigger): ${{ steps.upstream.outputs.commit }}"
+          echo "Matched cache key: ${{ steps.cache.outputs.cache-matched-key }}"
 
-      - name: Notify Telegram about upstream update
-        if: steps.cache.outputs.cache-hit != 'true'
+      - name: Notify Telegram about kernel update
+        if: steps.cache.outputs.cache-matched-key == ''
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -140,7 +147,7 @@ jobs:
             exit 0
           fi
 
-          message=$(printf '🚀 OpenWrt SNAPSHOT 上游更新通知\n\n状态：已检测到尚未成功编译的上游 Commit，已触发构建\n仓库：openwrt/openwrt\n源码分支：main\n内核版本（参考）：%s\n工作流：Update Checker SNAPSHOT' \
+          message=$(printf '🚀 OpenWrt SNAPSHOT 上游更新通知\n\n状态：检测到新的 Linux 内核版本，已触发构建\n仓库：openwrt/openwrt\n源码分支：main\nLinux 内核版本：%s\n工作流：Update Checker SNAPSHOT' \
             "$UPSTREAM_VERSION")
 
           payload=$(jq -n --arg chat_id "$TELEGRAM_CHAT_ID" --arg text "$message" \
