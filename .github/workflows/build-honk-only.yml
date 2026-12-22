@@ -91,7 +91,7 @@ jobs:
               if not channel:
                   raise SystemExit(f"Missing channel in {path}")
               print(f"{key}={channel.group(1)}")
-              print(f"{key}_components=" + " ".join(
+              print(f"{key}_components=" + ", ".join(
                   re.findall(r'''["']([^"']+)["']''',
                              (re.search(r'''(?ms)^\s*components\s*=\s*\[(.*?)\]''', text) or [None, ""])[1])
               ))
