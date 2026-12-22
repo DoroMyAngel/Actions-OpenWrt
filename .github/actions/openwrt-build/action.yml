@@ -337,11 +337,18 @@ runs:
           exit 1
         fi
         echo "honk: active Rust toolchain: $(rustup show active-toolchain)"
-        CARGO="$(rustup which cargo)"
-        RUSTC="$(rustup which rustc)"
+        # Keep the rustup proxy binaries, not concrete toolchain binaries:
+        # the eBPF build changes into its own directory and must resolve its
+        # separately pinned nightly toolchain through rust-toolchain.toml.
+        CARGO="$HOME/.cargo/bin/cargo"
+        RUSTC="$HOME/.cargo/bin/rustc"
+        test -x "$CARGO"
+        test -x "$RUSTC"
         export CARGO RUSTC
-        echo "honk: Cargo binary: $CARGO"
-        echo "honk: Rustc binary: $RUSTC"
+        echo "honk: Cargo rustup proxy: $CARGO"
+        echo "honk: Rustc rustup proxy: $RUSTC"
+        echo "honk: resolved Cargo: $(rustup which cargo)"
+        echo "honk: resolved Rustc: $(rustup which rustc)"
         "$CARGO" -Vv
         "$RUSTC" -vV
         rust_sysroot="$("$RUSTC" --print sysroot)"
@@ -363,8 +370,19 @@ runs:
             raise SystemExit(
                 f"ERROR: expected exactly one Honk build.sh insertion point; found {content.count(needle)}"
             )
-        path.write_text(content.replace(needle, replacement, 1))
-        print("Patched Honk build.sh with active-toolchain diagnostics and explicit Cargo/Rustc resolution.")
+        content = content.replace(needle, replacement, 1)
+        cargo_command = '  cargo build --release -p honk-core --features ebpf,native-ui --target "${target}"'
+        if content.count(cargo_command) != 1:
+            raise SystemExit(
+                f"ERROR: expected exactly one Honk cargo build command; found {content.count(cargo_command)}"
+            )
+        content = content.replace(
+            cargo_command,
+            '  "$CARGO" build --release -p honk-core --features ebpf,native-ui --target "${target}"',
+            1,
+        )
+        path.write_text(content)
+        print("Patched Honk build.sh with rustup-proxy diagnostics and pinned Cargo invocation.")
         PY
         grep -n -A24 -B4 'Resolve the Rust tools' feeds/daeuniverse/honk/build.sh
 
