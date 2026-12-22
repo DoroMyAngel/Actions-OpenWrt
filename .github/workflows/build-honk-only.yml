@@ -102,13 +102,14 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ steps.honk_toolchains.outputs.stable }}
+          components: ${{ steps.honk_toolchains.outputs.stable_components }}
           target: x86_64-unknown-linux-musl
 
       - name: Install Honk Rust nightly toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ steps.honk_toolchains.outputs.nightly }}
-          components: rust-src, llvm-tools
+          components: ${{ steps.honk_toolchains.outputs.nightly_components }}
 
       - name: Install Honk native build dependencies
         shell: bash
@@ -162,7 +163,7 @@ jobs:
             echo "::error::Unexpected vmlinux-btf package selected; use vmlinux-btf-builtin"
             exit 1
           fi
-          grep -E '^(CONFIG_TARGET_x86|CONFIG_PACKAGE_(honk|vmlinux-btf-builtin)|CONFIG_KERNEL_(FTRACE|BPF_EVENTS|FUNCTION_TRACER|DYNAMIC_FTRACE|DEBUG_INFO|DEBUG_INFO_BTF|XDP_SOCKETS))=y
+          grep -E '^(CONFIG_TARGET_x86|CONFIG_PACKAGE_(honk|vmlinux-btf-builtin)|CONFIG_KERNEL_(FTRACE|BPF_EVENTS|FUNCTION_TRACER|DYNAMIC_FTRACE|DEBUG_INFO|DEBUG_INFO_BTF|XDP_SOCKETS))=y'
 
       - name: Diagnose Rust target and toolchain selection
         working-directory: openwrt/feeds/daeuniverse/honk/src
@@ -172,19 +173,29 @@ jobs:
           echo "=== Host ==="
           uname -a
           df -hT
-          echo "=== Toolchains ==="
+          echo "=== Toolchains selected from Honk pin files ==="
+          stable="${{ steps.honk_toolchains.outputs.stable }}"
+          nightly="${{ steps.honk_toolchains.outputs.nightly }}"
           rustup show
-          rustup target list --toolchain ${{ steps.honk_toolchains.outputs.stable }} --installed
-          rustc +${{ steps.honk_toolchains.outputs.stable }} -vV
-          cargo +${{ steps.honk_toolchains.outputs.stable }} -vV
-          rustc +${{ steps.honk_toolchains.outputs.nightly }} -vV
-          echo "=== Stable target libdir ==="
-          stable_sysroot="$(rustc +${{ steps.honk_toolchains.outputs.stable }} --print sysroot)"
-          stable_libdir="$(rustc +${{ steps.honk_toolchains.outputs.stable }} --print target-libdir --target x86_64-unknown-linux-musl)"
+          echo "--- Honk stable: $stable ---"
+          rustup target list --toolchain "$stable" --installed
+          rustup component list --toolchain "$stable" --installed
+          rustc +"$stable" -vV
+          cargo +"$stable" -Vv
+          echo "--- Honk eBPF nightly: $nightly ---"
+          rustup component list --toolchain "$nightly" --installed
+          rustc +"$nightly" -vV
+          cargo +"$nightly" -Vv
+          echo "=== Stable musl target sysroot ==="
+          stable_sysroot="$(rustc +"$stable" --print sysroot)"
+          stable_libdir="$(rustc +"$stable" --print target-libdir --target x86_64-unknown-linux-musl)"
           echo "sysroot=$stable_sysroot"
           echo "target_libdir=$stable_libdir"
-          ls -lah "$stable_libdir"
-          find "$stable_libdir" -maxdepth 1 \( -name 'libcore-*.rlib' -o -name 'libstd-*.rlib' \) -print
+          test -d "$stable_libdir"
+          find "$stable_libdir" -maxdepth 1 -type f -name 'libcore-*.rlib' -print -quit | grep -q .
+          echo "=== Verify eBPF build-std prerequisites ==="
+          rustup component list --toolchain "$nightly" --installed | grep -E '^rust-src '
+          (cd crates/honk-ebpf && cargo +"$nightly" -Vv && rustc +"$nightly" -vV)
           echo "=== Root and eBPF toolchain files ==="
           cat rust-toolchain.toml
           cat crates/honk-ebpf/rust-toolchain.toml
@@ -220,27 +231,38 @@ jobs:
             find build_dir/target-* -path '*/linux-*/linux-*/.config' -type f -print
           } 2>&1 | tee "$GITHUB_WORKSPACE/target-kernel-build.log"
 
-      - name: Verify Rustup toolchain override for Honk
+      - name: Verify actual Honk stable and eBPF nightly invocations
         working-directory: openwrt/feeds/daeuniverse/honk/src
         shell: bash
+        env:
+          HONK_STABLE: ${{ steps.honk_toolchains.outputs.stable }}
+          HONK_NIGHTLY: ${{ steps.honk_toolchains.outputs.nightly }}
         run: |
           set -euo pipefail
           export PATH="$HOME/.cargo/bin:$PATH"
-          export RUSTC="$HOME/.cargo/bin/rustc"
-          export CARGO="$HOME/.cargo/bin/cargo"
-          echo "=== Active Honk toolchain ==="
+          echo "=== Honk root toolchain (rust-toolchain.toml) ==="
+          cd "$GITHUB_WORKSPACE/openwrt/feeds/daeuniverse/honk/src"
           rustup show active-toolchain
-          rustup target list --installed
-          command -v cargo
-          command -v rustc
           cargo -Vv
           rustc -vV
-          sysroot="$(rustc --print sysroot)"
-          target_libdir="$(rustc --print target-libdir --target x86_64-unknown-linux-musl)"
-          echo "sysroot=$sysroot"
-          echo "target_libdir=$target_libdir"
-          test -d "$target_libdir"
-          find "$target_libdir" -maxdepth 1 -type f -name 'libcore-*.rlib' -print -quit | grep -q .
+          root_active="$(rustup show active-toolchain)"
+          case "$root_active" in
+            "$HONK_STABLE"*) ;;
+            *) echo "::error::Honk root selected '$root_active', expected '$HONK_STABLE'"; exit 1 ;;
+          esac
+          stable_libdir="$(rustc --print target-libdir --target x86_64-unknown-linux-musl)"
+          echo "stable_target_libdir=$stable_libdir"
+          test -d "$stable_libdir"
+          find "$stable_libdir" -maxdepth 1 -type f -name 'libcore-*.rlib' -print -quit | grep -q .
+          echo "=== eBPF build.rs invocation (cargo +$HONK_NIGHTLY) ==="
+          cd crates/honk-ebpf
+          cargo +"$HONK_NIGHTLY" -Vv
+          rustc +"$HONK_NIGHTLY" -vV
+          rustup component list --toolchain "$HONK_NIGHTLY" --installed | grep -E '^rust-src '
+          echo "=== eBPF build-std source availability ==="
+          nightly_sysroot="$(rustc +"$HONK_NIGHTLY" --print sysroot)"
+          test -d "$nightly_sysroot/lib/rustlib/src/rust/library"
+          echo "nightly_sysroot=$nightly_sysroot"
 
       - name: Compile only the Honk OpenWrt package
         working-directory: openwrt
@@ -256,15 +278,17 @@ jobs:
             echo "=== Feed and Honk source ==="
             git -C feeds/daeuniverse rev-parse HEAD
             git -C feeds/daeuniverse/honk/src rev-parse HEAD
-            echo "=== Rustup toolchain override ==="
+            echo "=== Rustup toolchain used by OpenWrt package build ==="
             export PATH="$HOME/.cargo/bin:$PATH"
-            export RUSTC="$HOME/.cargo/bin/rustc"
-            export CARGO="$HOME/.cargo/bin/cargo"
             command -v cargo
             command -v rustc
+            cd feeds/daeuniverse/honk/src
+            echo "--- Root Cargo invocation (pinned stable) ---"
+            rustup show active-toolchain
             cargo -Vv
             rustc -vV
-            echo "=== Make target ==="
+            cd "$GITHUB_WORKSPACE/openwrt"
+            echo "=== Make target (Honk build.rs explicitly runs cargo +$HONK_NIGHTLY in crates/honk-ebpf) ==="
             make package/feeds/daeuniverse/honk/compile V=s -j2
           } 2>&1 | tee "$GITHUB_WORKSPACE/honk-build.log"
 
