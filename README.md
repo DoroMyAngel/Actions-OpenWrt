@@ -66,20 +66,23 @@ SNAPSHOT 不再仅依赖内核版本变化判断是否需要编译，而是以�
 - **网络诊断内核模块：** Netlink 诊断、NFQUEUE 相关模块。
 - **虚拟化驱动：** virtio-net、virtio-blk、virtio-scsi、e1000/e1000e、AHCI、ATA。
 - **其他内核功能：** FUSE、MACVLAN。
+- **eBPF 与内核可观测性：** 启用 FTRACE、动态函数跟踪、BPF Events、完整内核调试信息和 BTF 类型信息；启用 AF_XDP Socket，并集成内置 `vmlinux-btf-builtin` BTF 提供组件。
+- **流量管理内核支持：** CAKE、flower、IFB、eBPF 调度模块，以及 NFQUEUE 相关模块。
 - **存储管理：** block-mount。
 
 ### 集成应用与服务
 
 | 分类 | 集成组件 |
 |---|---|
-| 代理与规则 | PassWall2、sing-box、Xray、Hysteria、geoview、TCPing、V2Ray GeoIP / GeoSite |
+| 代理与规则 | PassWall2、sing-box、Xray、Hysteria、Honk、geoview、TCPing、V2Ray GeoIP / GeoSite |
+| 流量管理 | QoSify（包含 LuCI 管理界面及简体中文翻译）、CAKE |
 | UPnP | miniupnpd-nftables（UPnP IGD / NAT-PMP）、luci-app-upnp 及简体中文翻译 |
 | 容器 | Docker、Docker Compose、Dockerman |
 | 远程接入与内网穿透 | Cloudflared、FRP、ZeroTier |
 | DDNS | DDNS（Cloudflare） |
 | 监控 | Netdata、nlbwmon |
 | 网络工具 | iperf3、tcpdump、nmap、bind-host、smartmontools、ethtool、curl、wget、ip-full、tc-full |
-| LuCI 与系统工具 | Argon、微信推送、ttyd、WOL、QEMU Guest Agent、procps-ng、procps-ng-watch、rclone |
+| LuCI 与系统工具 | Argon（含配置界面简体中文翻译）、微信推送、ttyd、WOL（含 etherwake）、QEMU Guest Agent、procps-ng、procps-ng-watch、rclone |
 | 动态端口映射 | [Lucky](https://github.com/gdy666/luci-app-lucky)（核心程序、LuCI 管理界面及简体中文翻译） |
 | KMS | vlmcsd 主程序 |
 
