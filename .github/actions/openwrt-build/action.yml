@@ -127,6 +127,13 @@ runs:
             )
         if "PKG_VERSION:=1.25.0" not in content:
             raise SystemExit("ERROR: unexpected shadowsocks-rust package version; refusing to patch")
+        old_depends = "DEPENDS:=$(RUST_ARCH_DEPENDS)"
+        new_depends = "DEPENDS:=$(RUST_PKG_DEPENDS)"
+        if content.count(old_depends) != 1:
+            raise SystemExit(
+                f"ERROR: expected exactly one legacy Rust dependency declaration; "
+                f"found {content.count(old_depends)}"
+            )
         if assignment in content:
             raise SystemExit("ERROR: shadowsocks-rust Cargo argument override already exists")
         content = content.replace(
@@ -136,13 +143,14 @@ runs:
             + assignment,
             1,
         )
+        content = content.replace(old_depends, new_depends, 1)
         path.write_text(content)
         updated = path.read_text()
-        if updated.count(assignment) != 1:
-            raise SystemExit("ERROR: failed to apply shadowsocks-rust Cargo argument override")
-        print("Patched shadowsocks-rust: Cargo --offline removed; --locked retained.")
+        if updated.count(assignment) != 1 or updated.count(new_depends) != 1:
+            raise SystemExit("ERROR: failed to apply shadowsocks-rust Cargo/dependency fixes")
+        print("Patched shadowsocks-rust: online locked Cargo fetch and correct Rust runtime dependency.")
         PY
-        grep -n -A3 -B2 'CARGO_PKG_ARGS:=--locked' "$makefile"
+        grep -n -E -A2 -B2 'CARGO_PKG_ARGS:=--locked|RUST_PKG_DEPENDS' "$makefile"
 
     - name: Fetch pinned Honk source and read its Rust toolchains
       shell: bash
