@@ -147,7 +147,9 @@ jobs:
         echo "APK PKG_RELEASE: $current_release -> $next_release"
 
         echo "patch_digest=$patch_digest" >> "$GITHUB_OUTPUT"
-        echo "cache_key=snapshot-success-${UPSTREAM_KERNEL_VERSION}-${patch_digest:0:12}" >> "$GITHUB_OUTPUT"
+        # The successful-build cache is keyed only by Linux kernel version.
+        # Patch SHA256 remains an integrity check, not an automatic build trigger.
+        echo "cache_key=snapshot-success-${UPSTREAM_KERNEL_VERSION}" >> "$GITHUB_OUTPUT"
         echo "patch_summary=local-apk-libuclient-0102" >> "$GITHUB_OUTPUT"
         echo "SNAPSHOT_PATCH_DIGEST=$patch_digest" >> "$GITHUB_ENV"
         echo "SNAPSHOT_PATCH_COMMITS=local-apk-libuclient-0102" >> "$GITHUB_ENV"
