@@ -127,8 +127,8 @@ runs:
             )
         if "PKG_VERSION:=1.25.0" not in content:
             raise SystemExit("ERROR: unexpected shadowsocks-rust package version; refusing to patch")
-        old_depends = "DEPENDS:=$(RUST_ARCH_DEPENDS)"
-        new_depends = "DEPENDS:=$(RUST_PKG_DEPENDS)"
+        old_depends = "DEPENDS:=$$(RUST_ARCH_DEPENDS)"
+        new_depends = "DEPENDS:=$$(RUST_PKG_DEPENDS)"
         if content.count(old_depends) != 1:
             raise SystemExit(
                 f"ERROR: expected exactly one legacy Rust dependency declaration; "
