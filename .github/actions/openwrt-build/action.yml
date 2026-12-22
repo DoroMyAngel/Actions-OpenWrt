@@ -104,6 +104,46 @@ runs:
         ./scripts/feeds update -a
         ./scripts/feeds install -a
 
+    - name: Allow locked Cargo downloads for shadowsocks-rust
+      if: inputs.variant == 'snapshot'
+      shell: bash
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        makefile="feeds/passwall_packages/shadowsocks-rust/Makefile"
+        test -f "$makefile"
+        python3 - "$makefile" <<'PY'
+        from pathlib import Path
+        import sys
+
+        path = Path(sys.argv[1])
+        content = path.read_text()
+        include = "include $(RUST_MK_DIR)/rust-package.mk"
+        assignment = "CARGO_PKG_ARGS:=--locked"
+        if content.count(include) != 1:
+            raise SystemExit(
+                f"ERROR: expected exactly one rust-package.mk include in {path}; "
+                f"found {content.count(include)}"
+            )
+        if "PKG_VERSION:=1.25.0" not in content:
+            raise SystemExit("ERROR: unexpected shadowsocks-rust package version; refusing to patch")
+        if assignment in content:
+            raise SystemExit("ERROR: shadowsocks-rust Cargo argument override already exists")
+        content = content.replace(
+            include,
+            include
+            + "\n\n# This feed does not ship a Cargo vendor tree; fetch Cargo.lock-pinned crates online.\n"
+            + assignment,
+            1,
+        )
+        path.write_text(content)
+        updated = path.read_text()
+        if updated.count(assignment) != 1:
+            raise SystemExit("ERROR: failed to apply shadowsocks-rust Cargo argument override")
+        print("Patched shadowsocks-rust: Cargo --offline removed; --locked retained.")
+        PY
+        grep -n -A3 -B2 'CARGO_PKG_ARGS:=--locked' "$makefile"
+
     - name: Fetch pinned Honk source and read its Rust toolchains
       shell: bash
       working-directory: openwrt
