@@ -348,7 +348,8 @@ runs:
         target_libdir="$("$RUSTC" --print target-libdir --target "$target")"
         echo "honk: Rust sysroot: $rust_sysroot"
         echo "honk: target library directory: $target_libdir"
-        if ! compgen -G "$target_libdir/libcore-*.rlib" >/dev/null; then
+        set -- "$target_libdir"/libcore-*.rlib
+        if [ ! -f "$1" ]; then
           echo "honk: libcore for $target is missing from $target_libdir" >&2
           exit 1
         fi
