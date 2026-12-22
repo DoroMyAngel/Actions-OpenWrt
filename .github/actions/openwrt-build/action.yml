@@ -270,6 +270,26 @@ runs:
         toolchain: ${{ steps.honk_toolchains.outputs.nightly }}
         components: rust-src, llvm-tools
 
+    - name: Explicitly install and verify Honk musl target
+      shell: bash
+      env:
+        HONK_STABLE_TOOLCHAIN: ${{ steps.honk_toolchains.outputs.stable }}
+      run: |
+        set -euo pipefail
+        echo "Installing x86_64-unknown-linux-musl for Honk stable toolchain: $HONK_STABLE_TOOLCHAIN"
+        rustup toolchain list
+        rustup target add --toolchain "$HONK_STABLE_TOOLCHAIN" x86_64-unknown-linux-musl
+        sysroot="$(rustup run "$HONK_STABLE_TOOLCHAIN" rustc --print sysroot)"
+        target_libdir="$(rustup run "$HONK_STABLE_TOOLCHAIN" rustc --print target-libdir --target x86_64-unknown-linux-musl)"
+        echo "Pinned stable sysroot: $sysroot"
+        echo "Pinned musl target libdir: $target_libdir"
+        test -d "$target_libdir"
+        compgen -G "$target_libdir/libcore-*.rlib" >/dev/null || {
+          echo "::error::libcore for x86_64-unknown-linux-musl is missing from $target_libdir"
+          exit 1
+        }
+        ls -lh "$target_libdir"/libcore-*.rlib
+
     - name: Install Honk build dependencies
       shell: bash
       run: |
@@ -290,6 +310,62 @@ runs:
         zstd -dc "$archive" | tar -xf - -C "$HOME/.cargo/bin"
         "$HOME/.cargo/bin/bpf-linker" --version
         echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+    - name: Add diagnostics and pin Cargo/Rustc in Honk build script
+      shell: bash
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        from pathlib import Path
+
+        path = Path("feeds/daeuniverse/honk/build.sh")
+        content = path.read_text()
+        needle = """esac
+
+        # OpenWrt's build system exports flags for autotools style packages; the Rust
+        # crates and CMake derive their own flags from the compiler wrappers below
+        unset CFLAGS CPPFLAGS CXXFLAGS LDFLAGS RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+        """
+        replacement = """esac
+
+        # Resolve the Rust tools from the toolchain file copied into PKG_BUILD_DIR.
+        # Use the concrete binaries so Cargo and rustc cannot resolve different
+        # toolchains through PATH while OpenWrt is building the package.
+        if ! command -v rustup >/dev/null 2>&1; then
+          echo "honk: rustup is not available on PATH" >&2
+          exit 1
+        fi
+        echo "honk: active Rust toolchain: $(rustup show active-toolchain)"
+        CARGO="$(rustup which cargo)"
+        RUSTC="$(rustup which rustc)"
+        export CARGO RUSTC
+        echo "honk: Cargo binary: $CARGO"
+        echo "honk: Rustc binary: $RUSTC"
+        "$CARGO" -Vv
+        "$RUSTC" -vV
+        rust_sysroot="$("$RUSTC" --print sysroot)"
+        target_libdir="$("$RUSTC" --print target-libdir --target "$target")"
+        echo "honk: Rust sysroot: $rust_sysroot"
+        echo "honk: target library directory: $target_libdir"
+        if ! compgen -G "$target_libdir/libcore-*.rlib" >/dev/null; then
+          echo "honk: libcore for $target is missing from $target_libdir" >&2
+          exit 1
+        fi
+        ls -lh "$target_libdir"/libcore-*.rlib
+
+        # OpenWrt's build system exports flags for autotools style packages; the Rust
+        # crates and CMake derive their own flags from the compiler wrappers below
+        unset CFLAGS CPPFLAGS CXXFLAGS LDFLAGS RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+        """
+        if content.count(needle) != 1:
+            raise SystemExit(
+                f"ERROR: expected exactly one Honk build.sh insertion point; found {content.count(needle)}"
+            )
+        path.write_text(content.replace(needle, replacement, 1))
+        print("Patched Honk build.sh with active-toolchain diagnostics and explicit Cargo/Rustc resolution.")
+        PY
+        grep -n -A24 -B4 'Resolve the Rust tools' feeds/daeuniverse/honk/build.sh
 
     - name: Add latest Loyalsoldier geo data
       shell: bash
