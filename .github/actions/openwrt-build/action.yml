@@ -330,8 +330,8 @@ runs:
         replacement = """esac
 
         # Resolve the Rust tools from the toolchain file copied into PKG_BUILD_DIR.
-        # Use the concrete binaries so Cargo and rustc cannot resolve different
-        # toolchains through PATH while OpenWrt is building the package.
+        # Use rustup proxy binaries so the root stable pin and the eBPF
+        # crate's separate nightly pin are both honored by their working directories.
         if ! command -v rustup >/dev/null 2>&1; then
           echo "honk: rustup is not available on PATH" >&2
           exit 1
