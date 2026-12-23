@@ -74,7 +74,7 @@ SNAPSHOT 不再仅依赖内核版本变化判断是否需要编译，而是以�
 
 | 分类 | 集成组件 |
 |---|---|
-| 代理与规则 | PassWall2、sing-box、Xray、Hysteria、Honk、geoview、TCPing、V2Ray GeoIP / GeoSite |
+| 代理与规则 | Nikki（Mihomo Meta 核心、LuCI 管理界面及简体中文翻译）、PassWall2、sing-box、Xray、Hysteria、Honk、geoview、TCPing、V2Ray GeoIP / GeoSite |
 | 流量管理 | QoSify（包含 LuCI 管理界面及简体中文翻译）、CAKE |
 | UPnP | miniupnpd-nftables（UPnP IGD / NAT-PMP）、luci-app-upnp 及简体中文翻译 |
 | 容器 | Docker、Docker Compose、Dockerman |
@@ -128,6 +128,7 @@ sysctl -w net.ipv4.tcp_congestion_control=bbr
 ### 公共软件包与构建准备
 
 - [Argon 主题](https://github.com/jerrykuku/luci-theme-argon) 和 [微信推送](https://github.com/tty228/luci-app-wechatpush) 每次编译时克隆上游默认分支最新代码，构建日志会记录实际使用的 Commit SHA。
+- [Nikki](https://github.com/nikkinikki-org/OpenWrt-nikki) Feed 同时用于 SNAPSHOT 和 25.12.x，编译 Nikki 核心、LuCI 管理界面及简体中文翻译，并明确选择 Mihomo Meta 核心；Nikki 声明的运行依赖由 `make defconfig` 自动解析。
 - [Loyalsoldier/v2ray-rules-dat](https://github.com/Loyalsoldier/v2ray-rules-dat) 的 geoip.dat 和 geosite.dat 在构建时下载，并校验 SHA256。
 - vlmcsd 软件包定义保存在本仓库 `package/common/vlmcsd`。
 - PassWall APK 仓库列表和签名公钥保存在公共固件 overlay 中。
