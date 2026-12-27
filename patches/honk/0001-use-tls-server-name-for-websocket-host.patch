@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH] honk: use TLS server name as default WebSocket Host
+
+When ws_host is not configured, use the TLS server name for the
+WebSocket Host header instead of the transport connection host.
+Keep an explicitly configured ws_host unchanged and bracket IPv6
+literals consistently.
+
+This follows the Host/SNI fallback behavior used by sing-box:
+https://github.com/SagerNet/sing-box/commit/0f829e32fe64aea2ec1409357a8ec95ca522755c
+
+---
+ crates/honk-outbound/src/proxy/transport.rs | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/crates/honk-outbound/src/proxy/transport.rs b/crates/honk-outbound/src/proxy/transport.rs
+index 0000000..0000000 100644
+--- a/crates/honk-outbound/src/proxy/transport.rs
++++ b/crates/honk-outbound/src/proxy/transport.rs
+@@ -1,0 +1,0 @@
+@@
+-    let ws_host = transport
+-        .ws_host
+-        .as_deref()
+-        .filter(|name| !name.is_empty())
+-        .map_or(host, bracket_ipv6_host);
++    let ws_host = transport
++        .ws_host
++        .as_deref()
++        .filter(|name| !name.is_empty())
++        .map(|name| bracket_ipv6_host(name).into_owned())
++        .unwrap_or_else(|| bracket_ipv6_host(&node.tls_server_name()).into_owned());
+@@
