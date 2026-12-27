@@ -10,8 +10,8 @@ This follows the Host/SNI fallback behavior used by sing-box:
 https://github.com/SagerNet/sing-box/commit/0f829e32fe64aea2ec1409357a8ec95ca522755c
 
 ---
- crates/honk-outbound/src/proxy/transport.rs | 3 +++
- 1 file changed, 3 insertions(+)
+ crates/honk-outbound/src/proxy/transport.rs | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/crates/honk-outbound/src/proxy/transport.rs b/crates/honk-outbound/src/proxy/transport.rs
 --- a/crates/honk-outbound/src/proxy/transport.rs
