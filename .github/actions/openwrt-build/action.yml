@@ -104,6 +104,87 @@ runs:
         ./scripts/feeds update -a
         ./scripts/feeds install -a
 
+    - name: Update Sing-box and Xray to latest upstream releases
+      shell: bash
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+
+        update_release_source() {
+          local repo="$1"
+          local package="$2"
+          local makefile="feeds/packages/net/$package/Makefile"
+          local release_json tag version archive hash
+
+          test -f "$makefile" || {
+            echo "::error::Official OpenWrt package Makefile not found: $makefile"
+            exit 1
+          }
+          test -L "package/feeds/packages/$package" || {
+            echo "::error::Expected official packages feed link is missing: package/feeds/packages/$package"
+            exit 1
+          }
+          test "$(readlink -f "package/feeds/packages/$package")" = "$(readlink -f "feeds/packages/net/$package")" || {
+            echo "::error::Package $package is not resolved from the official packages feed"
+            exit 1
+          }
+
+          release_json="$(mktemp)"
+          archive="$(mktemp)"
+          curl -fsSL --retry 3 -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/$repo/releases/latest" -o "$release_json"
+          tag="$(jq -er '.tag_name | select(test("^v[0-9]"))' "$release_json")"
+          if [[ "$(jq -r '.draft' "$release_json")" != "false" || "$(jq -r '.prerelease' "$release_json")" != "false" ]]; then
+            echo "::error::GitHub latest endpoint returned a draft or prerelease for $repo"
+            exit 1
+          fi
+          version="${tag#v}"
+          curl -fsSL --retry 3 --retry-delay 2 \
+            "https://codeload.github.com/$repo/tar.gz/refs/tags/$tag" -o "$archive"
+          hash="$(sha256sum "$archive" | awk '{print $1}')"
+          test "${#hash}" -eq 64
+
+          python3 - "$makefile" "$version" "$hash" "$repo" <<'PY'
+        from pathlib import Path
+        import re
+        import sys
+
+        path = Path(sys.argv[1])
+        version, digest, repo = sys.argv[2:]
+        content = path.read_text()
+        for key, value in (("PKG_VERSION", version), ("PKG_HASH", digest)):
+            pattern = re.compile(rf"(?m)^{key}:=.*$")
+            updated, count = pattern.subn(f"{key}:={value}", content)
+            if count != 1:
+                raise SystemExit(
+                    f"ERROR: expected exactly one {key} in {path}; found {count}"
+                )
+            content = updated
+
+        source_pattern = re.compile(r"(?m)^PKG_SOURCE_URL:=https://codeload\\.github\\.com/([^/]+/[^/]+)/tar\\.gz/v\\$\\(PKG_VERSION\\)\\?$")
+        matches = list(source_pattern.finditer(content))
+        if len(matches) != 1 or matches[0].group(1).lower() != repo.lower():
+            raise SystemExit(
+                f"ERROR: {path} does not use the expected codeload source for {repo}"
+            )
+
+        path.write_text(content)
+        check = path.read_text()
+        if check.count(f"PKG_VERSION:={version}") != 1 or check.count(f"PKG_HASH:={digest}") != 1:
+            raise SystemExit(f"ERROR: failed to verify updated version/hash in {path}")
+        print(f"Updated {path}: {repo} {version}, SHA256 {digest}")
+        PY
+          echo "$package upstream release: $tag ($repo)"
+          echo "$package upstream source SHA256: $hash"
+          echo "${package^^}_UPSTREAM_VERSION=$version" >> "$GITHUB_ENV"
+          rm -f "$release_json" "$archive"
+        }
+
+        update_release_source SagerNet/sing-box sing-box
+        update_release_source XTLS/Xray-core xray-core
+
+        echo "Verified Sing-box and Xray use official OpenWrt package definitions with latest stable upstream release sources."
+
     - name: Allow locked Cargo downloads for shadowsocks-rust
       if: inputs.variant == 'snapshot'
       shell: bash
