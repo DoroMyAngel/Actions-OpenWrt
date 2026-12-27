@@ -39,11 +39,11 @@ jobs:
           if [[ -z "$source_ref" ]]; then
             source_ref="$(
               git ls-remote --tags --refs "$REPO_URL" "refs/tags/v${RELEASE_SERIES}.*" |
-                awk '{ sub("refs/tags/", "", $2); if ($2 ~ /^v25\\.12\\.[0-9]+$/) print $2 }' |
+                awk '{ sub("refs/tags/", "", $2); if ($2 ~ /^v25\.12\.[0-9]+$/) print $2 }' |
                 sort -V | tail -n1
             )"
           fi
-          [[ "$source_ref" =~ ^v25\\.12\\.[0-9]+$ ]] || {
+          [[ "$source_ref" =~ ^v25\.12\.[0-9]+$ ]] || {
             echo "::error::Invalid OpenWrt 25.12 stable tag: $source_ref"
             exit 1
           }
@@ -127,7 +127,7 @@ jobs:
               ("nightly", "crates/honk-ebpf/rust-toolchain.toml"),
           ):
               text = pathlib.Path(rel).read_text()
-              match = re.search(r'''(?m)^\\s*channel\\s*=\\s*["']([^"']+)["']''', text)
+              match = re.search(r'''(?m)^\s*channel\s*=\s*["']([^"']+)["']''', text)
               if not match:
                   raise SystemExit(f"Missing Rust channel in {rel}")
               print(f"{key}={match.group(1)}")
