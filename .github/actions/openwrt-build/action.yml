@@ -169,6 +169,8 @@ runs:
             git clone --depth 1 --branch v0.1.0-beta.7 https://github.com/daeuniverse/honk.git "$HONK_SRC_DIR"
           fi
         fi
+        echo "Honk source commit: $(git -C "$HONK_SRC_DIR" rev-parse HEAD)"
+        echo "Honk source description: $(git -C "$HONK_SRC_DIR" describe --tags --always 2>/dev/null || git -C "$HONK_SRC_DIR" rev-parse --short HEAD)"
         test -f "$HONK_SRC_DIR/rust-toolchain.toml"
         test -f "$HONK_SRC_DIR/crates/honk-ebpf/rust-toolchain.toml"
         python3 - "$HONK_SRC_DIR" <<'PY'
