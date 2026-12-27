@@ -161,9 +161,14 @@ runs:
                 )
             content = updated
 
-        source_pattern = re.compile(r"(?m)^PKG_SOURCE_URL:=https://codeload\\.github\\.com/([^/]+/[^/]+)/tar\\.gz/v\\$\\(PKG_VERSION\\)\\?$")
-        matches = list(source_pattern.finditer(content))
-        if len(matches) != 1 or matches[0].group(1).lower() != repo.lower():
+        expected_source = (
+            f"PKG_SOURCE_URL:=https://codeload.github.com/{repo}/tar.gz/v$(PKG_VERSION)?"
+        )
+        source_lines = [
+            line for line in content.splitlines()
+            if line.startswith("PKG_SOURCE_URL:=")
+        ]
+        if len(source_lines) != 1 or source_lines[0] != expected_source:
             raise SystemExit(
                 f"ERROR: {path} does not use the expected codeload source for {repo}"
             )
