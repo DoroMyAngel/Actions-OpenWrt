@@ -152,14 +152,22 @@ runs:
         PY
         grep -n -E -A2 -B2 'CARGO_PKG_ARGS:=--locked|RUST_PKG_DEPENDS' "$makefile"
 
-    - name: Fetch pinned Honk source and read its Rust toolchains
+    - name: Fetch Honk source and read its Rust toolchains
       shell: bash
       working-directory: openwrt
+      env:
+        FIRMWARE_VARIANT: ${{ inputs.variant }}
       run: |
         set -euo pipefail
         HONK_SRC_DIR="feeds/daeuniverse/honk/src"
         if [[ ! -d "$HONK_SRC_DIR/.git" ]]; then
-          git clone --branch v0.1.0-beta.7 https://github.com/daeuniverse/honk.git "$HONK_SRC_DIR"
+          if [[ "$FIRMWARE_VARIANT" == "25.12" ]]; then
+            # Track the latest commit on Honk's upstream default branch for 25.12.
+            git clone --depth 1 https://github.com/daeuniverse/honk.git "$HONK_SRC_DIR"
+          else
+            # Preserve the existing source pin for snapshot builds.
+            git clone --depth 1 --branch v0.1.0-beta.7 https://github.com/daeuniverse/honk.git "$HONK_SRC_DIR"
+          fi
         fi
         test -f "$HONK_SRC_DIR/rust-toolchain.toml"
         test -f "$HONK_SRC_DIR/crates/honk-ebpf/rust-toolchain.toml"
@@ -548,7 +556,7 @@ runs:
         grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config
 
         # Honk's package Makefile expects its upstream source tree at honk/src.
-        # Pin the source to the release tag used by the upstream package feed.
+        # 25.12 follows Honk's upstream default branch; snapshot keeps its existing pin.
         HONK_SRC_DIR="feeds/daeuniverse/honk/src"
         if [[ ! -d "$HONK_SRC_DIR/.git" ]]; then
           git clone --branch v0.1.0-beta.7 https://github.com/daeuniverse/honk.git "$HONK_SRC_DIR"
