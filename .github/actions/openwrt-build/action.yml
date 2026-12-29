@@ -351,16 +351,42 @@ runs:
         # Re-apply the setting after a future APK install/upgrade, which may
         # replace /etc/init.d/honk with the upstream version.
         make_text = makefile.read_text()
-        guard = '[ -z "${IPKG_INSTROOT}" ] || exit 0'
-        upgrade_patch = """# Keep the custom geodata asset directory across Honk package upgrades.
-        if [ -f /etc/init.d/honk ] && ! grep -Fq 'procd_append_param env DAE_LOCATION_ASSET=/usr/share/geodata' /etc/init.d/honk; then
-            sed -i '/^[[:space:]]*procd_close_instance[[:space:]]*$/i\\    procd_append_param env DAE_LOCATION_ASSET=/usr/share/geodata' /etc/init.d/honk
-        fi
-        """
-        if make_text.count(guard) != 1:
-            raise SystemExit("ERROR: expected exactly one Honk postinst IPKG_INSTROOT guard")
-        if "Keep the custom geodata asset directory across Honk package upgrades." not in make_text:
-            make_text = make_text.replace(guard, guard + "\n" + upgrade_patch.rstrip(), 1)
+        postinst_start = "define Package/honk/postinst\n"
+        postinst_end = "\nendef"
+        if make_text.count(postinst_start) != 1:
+            raise SystemExit("ERROR: expected exactly one Honk postinst block")
+        block_start = make_text.index(postinst_start)
+        block_end = make_text.index(postinst_end, block_start)
+        postinst = make_text[block_start:block_end]
+
+        # Make requires $$ here so the generated shell script receives a literal $.
+        guard = '[ -z "$$\${IPKG_INSTROOT}" ] || exit 0'
+        if postinst.count(guard) != 1:
+            raise SystemExit(
+                "ERROR: expected exactly one Make-escaped IPKG_INSTROOT guard "
+                "inside Honk postinst; "
+                f"found {postinst.count(guard)}"
+            )
+
+        marker = "Keep the custom geodata asset directory across Honk package upgrades."
+        upgrade_patch = "\n".join([
+            "# Keep the custom geodata asset directory across Honk package upgrades.",
+            "if [ -f /etc/init.d/honk ] && ! grep -Fq 'procd_append_param env DAE_LOCATION_ASSET=/usr/share/geodata' /etc/init.d/honk; then",
+            "    sed -i '/^[[:space:]]*procd_close_instance[[:space:]]*/i\\    procd_append_param env DAE_LOCATION_ASSET=/usr/share/geodata' /etc/init.d/honk",
+            "fi",
+        ])
+        marker_count = postinst.count(marker)
+        if marker_count > 1:
+            raise SystemExit("ERROR: duplicate Honk geodata postinst patch marker")
+        if marker_count == 0:
+            patched_postinst = postinst.replace(
+                guard, guard + "\n" + upgrade_patch, 1
+            )
+            make_text = (
+                make_text[:block_start]
+                + patched_postinst
+                + make_text[block_end:]
+            )
         makefile.write_text(make_text)
 
         verified_init = init.read_text()
