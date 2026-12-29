@@ -584,7 +584,6 @@ runs:
         ls -lh "$GEODATA_DIR"
 
     - name: Install Daeuniverse APK repository key
-      if: inputs.variant == '25.12'
       shell: bash
       working-directory: openwrt
       run: |
@@ -614,6 +613,7 @@ runs:
           snapshot)
             passwall_feed_base='https://sourceforge.net/projects/openwrt-passwall-build/files/snapshots/packages/x86_64'
             expected_overlay="files/snapshot/etc/apk/repositories.d/passwall.list"
+            daeuniverse_overlay="files/snapshot/etc/apk/repositories.d/daeuniverse.list"
             ;;
           25.12)
             passwall_feed_base='https://sourceforge.net/projects/openwrt-passwall-build/files/releases/packages-25.12/x86_64'
@@ -627,13 +627,11 @@ runs:
         esac
         test "$FILES_VERSION_DIR/etc/apk/repositories.d/passwall.list" = "$expected_overlay"
         test -f "$GITHUB_WORKSPACE/$expected_overlay"
-        if [[ "$FIRMWARE_VARIANT" == "25.12" ]]; then
-          test -f "$GITHUB_WORKSPACE/$daeuniverse_overlay"
-          test -f files/etc/apk/keys/daeuniverse.pem
-          openssl pkey -pubin -in files/etc/apk/keys/daeuniverse.pem -noout
-          grep -Fxq '@daeuniverse https://openwrt.daeuniverse.org/25.12/packages/x86_64/packages.adb' "$GITHUB_WORKSPACE/$daeuniverse_overlay"
-          grep -Fxq '@daeuniverse https://openwrt.daeuniverse.org/25.12/packages/x86_64/packages.adb' files/etc/apk/repositories.d/daeuniverse.list
-        fi
+        test -f "$GITHUB_WORKSPACE/$daeuniverse_overlay"
+        test -f files/etc/apk/keys/daeuniverse.pem
+        openssl pkey -pubin -in files/etc/apk/keys/daeuniverse.pem -noout
+        grep -Fxq '@daeuniverse https://openwrt.daeuniverse.org/25.12/packages/x86_64/packages.adb' "$GITHUB_WORKSPACE/$daeuniverse_overlay"
+        grep -Fxq '@daeuniverse https://openwrt.daeuniverse.org/25.12/packages/x86_64/packages.adb' files/etc/apk/repositories.d/daeuniverse.list
         test -f files/etc/apk/repositories.d/passwall.list
         cmp -s "$GITHUB_WORKSPACE/$expected_overlay" files/etc/apk/repositories.d/passwall.list
         for feed in passwall2 passwall_packages passwall_luci; do
