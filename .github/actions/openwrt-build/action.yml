@@ -662,8 +662,8 @@ runs:
         key_dir="files/etc/apk/keys"
         key_file="$key_dir/daeuniverse.pem"
         mkdir -p "$key_dir"
-        curl -fsSL --retry 3 --retry-delay 2 \\
-          https://openwrt.daeuniverse.org/public-key.pem \\
+        curl -fsSL --retry 3 --retry-delay 2 \
+          https://openwrt.daeuniverse.org/public-key.pem \
           -o "$key_file"
         test -s "$key_file"
         openssl pkey -pubin -in "$key_file" -noout
