@@ -360,7 +360,7 @@ runs:
         postinst = make_text[block_start:block_end]
 
         # Make requires $$ here so the generated shell script receives a literal $.
-        guard = '[ -z "$$\${IPKG_INSTROOT}" ] || exit 0'
+        guard = '[ -z "$${IPKG_INSTROOT}" ] || exit 0'
         if postinst.count(guard) != 1:
             raise SystemExit(
                 "ERROR: expected exactly one Make-escaped IPKG_INSTROOT guard "
