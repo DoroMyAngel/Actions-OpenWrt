@@ -583,6 +583,23 @@ runs:
         done
         ls -lh "$GEODATA_DIR"
 
+    - name: Install Daeuniverse APK repository key
+      if: inputs.variant == '25.12'
+      shell: bash
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        key_dir="files/etc/apk/keys"
+        key_file="$key_dir/daeuniverse.pem"
+        mkdir -p "$key_dir"
+        curl -fsSL --retry 3 --retry-delay 2 \\
+          https://openwrt.daeuniverse.org/files/public-key.pem \\
+          -o "$key_file"
+        test -s "$key_file"
+        openssl pkey -pubin -in "$key_file" -noout
+        chmod 0644 "$key_file"
+        echo "Installed and validated the Daeuniverse APK repository public key."
+
     - name: Validate configuration and download packages
       shell: bash
       env:
@@ -601,6 +618,7 @@ runs:
           25.12)
             passwall_feed_base='https://sourceforge.net/projects/openwrt-passwall-build/files/releases/packages-25.12/x86_64'
             expected_overlay="files/25.12/etc/apk/repositories.d/passwall.list"
+            daeuniverse_overlay="files/25.12/etc/apk/repositories.d/daeuniverse.list"
             ;;
           *)
             echo "ERROR: unsupported firmware variant: $FIRMWARE_VARIANT" >&2
@@ -609,6 +627,13 @@ runs:
         esac
         test "$FILES_VERSION_DIR/etc/apk/repositories.d/passwall.list" = "$expected_overlay"
         test -f "$GITHUB_WORKSPACE/$expected_overlay"
+        if [[ "$FIRMWARE_VARIANT" == "25.12" ]]; then
+          test -f "$GITHUB_WORKSPACE/$daeuniverse_overlay"
+          test -f files/etc/apk/keys/daeuniverse.pem
+          openssl pkey -pubin -in files/etc/apk/keys/daeuniverse.pem -noout
+          grep -Fxq '@daeuniverse https://openwrt.daeuniverse.org/25.12/packages/x86_64/packages.adb' "$GITHUB_WORKSPACE/$daeuniverse_overlay"
+          grep -Fxq '@daeuniverse https://openwrt.daeuniverse.org/25.12/packages/x86_64/packages.adb' files/etc/apk/repositories.d/daeuniverse.list
+        fi
         test -f files/etc/apk/repositories.d/passwall.list
         cmp -s "$GITHUB_WORKSPACE/$expected_overlay" files/etc/apk/repositories.d/passwall.list
         for feed in passwall2 passwall_packages passwall_luci; do
