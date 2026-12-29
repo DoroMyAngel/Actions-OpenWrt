@@ -328,14 +328,21 @@ runs:
 
         # Put the asset directory in the packaged init script for fresh firmware.
         init_text = init.read_text()
-        close_line = "    procd_close_instance"
-        if init_text.count(close_line) != 1:
-            raise SystemExit("ERROR: expected exactly one procd_close_instance in Honk init script")
-        if env_line not in init_text:
-            init_text = init_text.replace(
-                close_line,
-                env_line + "\n" + close_line,
-                1,
+        import re
+
+        close_matches = list(re.finditer(r"(?m)^([ \\t]*)procd_close_instance[ \\t]*$", init_text))
+        if len(close_matches) != 1:
+            raise SystemExit(
+                "ERROR: expected exactly one procd_close_instance line in Honk init script; "
+                f"found {len(close_matches)}"
+            )
+        if env_line.strip() not in init_text:
+            match = close_matches[0]
+            indented_env_line = match.group(1) + env_line.strip()
+            init_text = (
+                init_text[:match.start()]
+                + indented_env_line + "\\n"
+                + init_text[match.start():]
             )
         init.write_text(init_text)
         if init.read_text().count(env_line) != 1:
