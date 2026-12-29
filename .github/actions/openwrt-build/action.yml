@@ -296,7 +296,7 @@ runs:
         if env_line not in init_text:
             init_text = init_text.replace(
                 close_line,
-                env_line + "\\n" + close_line,
+                env_line + "\n" + close_line,
                 1,
             )
         init.write_text(init_text)
@@ -315,7 +315,7 @@ runs:
         if make_text.count(guard) != 1:
             raise SystemExit("ERROR: expected exactly one Honk postinst IPKG_INSTROOT guard")
         if "Keep the custom geodata asset directory across Honk package upgrades." not in make_text:
-            make_text = make_text.replace(guard, guard + "\\n" + upgrade_patch.rstrip(), 1)
+            make_text = make_text.replace(guard, guard + "\n" + upgrade_patch.rstrip(), 1)
         makefile.write_text(make_text)
 
         verified_init = init.read_text()
