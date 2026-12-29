@@ -273,6 +273,61 @@ runs:
             print(f"HONK_{name.upper()}_TOOLCHAIN={channel_match.group(1)}")
             print(f"HONK_{name.upper()}_COMPONENTS={' '.join(components)}")
         PY
+    - name: Configure Honk geodata asset directory
+      shell: bash
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        from pathlib import Path
+
+        init = Path("feeds/daeuniverse/honk/files/honk.init")
+        makefile = Path("feeds/daeuniverse/honk/Makefile")
+        env_line = "    procd_append_param env DAE_LOCATION_ASSET=/usr/share/geodata"
+
+        if not init.is_file() or not makefile.is_file():
+            raise SystemExit("ERROR: Honk init script or package Makefile is missing")
+
+        # Put the asset directory in the packaged init script for fresh firmware.
+        init_text = init.read_text()
+        close_line = "    procd_close_instance"
+        if init_text.count(close_line) != 1:
+            raise SystemExit("ERROR: expected exactly one procd_close_instance in Honk init script")
+        if env_line not in init_text:
+            init_text = init_text.replace(
+                close_line,
+                env_line + "\\n" + close_line,
+                1,
+            )
+        init.write_text(init_text)
+        if init.read_text().count(env_line) != 1:
+            raise SystemExit("ERROR: failed to configure DAE_LOCATION_ASSET in Honk init script")
+
+        # Re-apply the setting after a future APK install/upgrade, which may
+        # replace /etc/init.d/honk with the upstream version.
+        make_text = makefile.read_text()
+        guard = '[ -z "${IPKG_INSTROOT}" ] || exit 0'
+        upgrade_patch = """# Keep the custom geodata asset directory across Honk package upgrades.
+        if [ -f /etc/init.d/honk ] && ! grep -Fq 'procd_append_param env DAE_LOCATION_ASSET=/usr/share/geodata' /etc/init.d/honk; then
+            sed -i '/^[[:space:]]*procd_close_instance[[:space:]]*$/i\\    procd_append_param env DAE_LOCATION_ASSET=/usr/share/geodata' /etc/init.d/honk
+        fi
+        """
+        if make_text.count(guard) != 1:
+            raise SystemExit("ERROR: expected exactly one Honk postinst IPKG_INSTROOT guard")
+        if "Keep the custom geodata asset directory across Honk package upgrades." not in make_text:
+            make_text = make_text.replace(guard, guard + "\\n" + upgrade_patch.rstrip(), 1)
+        makefile.write_text(make_text)
+
+        verified_init = init.read_text()
+        verified_make = makefile.read_text()
+        if verified_init.count(env_line) != 1:
+            raise SystemExit("ERROR: Honk init script verification failed")
+        if verified_make.count("Keep the custom geodata asset directory across Honk package upgrades.") != 1:
+            raise SystemExit("ERROR: Honk postinst upgrade-persistence verification failed")
+        if "sed -i" not in verified_make or "DAE_LOCATION_ASSET=/usr/share/geodata" not in verified_make:
+            raise SystemExit("ERROR: Honk postinst does not restore the asset environment variable")
+        print("Configured Honk DAE_LOCATION_ASSET=/usr/share/geodata in the packaged init script and APK postinst.")
+        PY
     - name: Add latest Argon theme package
       shell: bash
       run: |
