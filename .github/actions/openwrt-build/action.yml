@@ -345,7 +345,7 @@ runs:
                 + init_text[match.start():]
             )
         init.write_text(init_text)
-        if init.read_text().count(env_line) != 1:
+        if init.read_text().count(env_line.strip()) != 1:
             raise SystemExit("ERROR: failed to configure DAE_LOCATION_ASSET in Honk init script")
 
         # Re-apply the setting after a future APK install/upgrade, which may
