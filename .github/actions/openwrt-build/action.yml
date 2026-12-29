@@ -330,7 +330,7 @@ runs:
         init_text = init.read_text()
         import re
 
-        close_matches = list(re.finditer(r"(?m)^([ \\t]*)procd_close_instance[ \\t]*$", init_text))
+        close_matches = list(re.finditer(r"(?m)^([ \t]*)procd_close_instance[ \t]*$", init_text))
         if len(close_matches) != 1:
             raise SystemExit(
                 "ERROR: expected exactly one procd_close_instance line in Honk init script; "
@@ -341,7 +341,7 @@ runs:
             indented_env_line = match.group(1) + env_line.strip()
             init_text = (
                 init_text[:match.start()]
-                + indented_env_line + "\\n"
+                + indented_env_line + "\n"
                 + init_text[match.start():]
             )
         init.write_text(init_text)
