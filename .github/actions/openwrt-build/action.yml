@@ -391,7 +391,7 @@ runs:
 
         verified_init = init.read_text()
         verified_make = makefile.read_text()
-        if verified_init.count(env_line) != 1:
+        if verified_init.count(env_line.strip()) != 1:
             raise SystemExit("ERROR: Honk init script verification failed")
         if verified_make.count("Keep the custom geodata asset directory across Honk package upgrades.") != 1:
             raise SystemExit("ERROR: Honk postinst upgrade-persistence verification failed")
