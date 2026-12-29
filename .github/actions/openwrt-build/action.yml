@@ -273,6 +273,44 @@ runs:
             print(f"HONK_{name.upper()}_TOOLCHAIN={channel_match.group(1)}")
             print(f"HONK_{name.upper()}_COMPONENTS={' '.join(components)}")
         PY
+    - name: Apply Honk WebSocket Host/SNI fallback
+      shell: bash
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        source_file="feeds/daeuniverse/honk/src/crates/honk-outbound/src/proxy/transport.rs"
+        patch_file="$GITHUB_WORKSPACE/patches/honk/0001-use-tls-server-name-for-websocket-host.patch"
+        test -f "$source_file"
+        test -f "$patch_file"
+
+        python3 - "$source_file" <<'PY'
+        from pathlib import Path
+        import sys
+
+        path = Path(sys.argv[1])
+        content = path.read_text()
+        fallback = '.unwrap_or_else(|| bracket_ipv6_host(&node.tls_server_name()).into_owned());'
+        legacy = '.map_or(host, bracket_ipv6_host);'
+        if fallback in content:
+            print("Honk upstream already contains the WebSocket Host/SNI fallback; no patch needed.")
+        elif content.count(legacy) == 1:
+            print("Honk source matches the expected pre-fix implementation; patch will be applied.")
+        else:
+            raise SystemExit(
+                "ERROR: Honk WebSocket Host implementation is neither the known unfixed "
+                "version nor the expected fixed version; refusing to patch."
+            )
+        PY
+
+        if ! grep -Fq '.unwrap_or_else(|| bracket_ipv6_host(&node.tls_server_name()).into_owned());' "$source_file"; then
+          git -C feeds/daeuniverse/honk/src apply --check "$patch_file"
+          git -C feeds/daeuniverse/honk/src apply "$patch_file"
+        fi
+
+        grep -Fq '.filter(|name| !name.is_empty())' "$source_file"
+        grep -Fq '.map(|name| bracket_ipv6_host(name).into_owned())' "$source_file"
+        grep -Fq '.unwrap_or_else(|| bracket_ipv6_host(&node.tls_server_name()).into_owned());' "$source_file"
+        echo "Verified Honk WebSocket Host behavior: explicit ws_host takes priority; otherwise TLS SNI is used."
     - name: Configure Honk geodata asset directory
       shell: bash
       working-directory: openwrt
