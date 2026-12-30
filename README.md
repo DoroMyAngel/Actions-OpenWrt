@@ -18,7 +18,7 @@
 |---|---|---|
 | 上游来源 | OpenWrt 官方 `main` | OpenWrt 官方 `v25.12.x` 稳定 Tag |
 | 更新检查 | 每日北京时间 14:00 | 每 6 小时 |
-| 更新依据 | 上游完整 Commit SHA 与自定义 PR 清单 SHA256 | 最新正式稳定 Tag 及其 Commit |
+| 更新依据 | 由 Checker 检查上游状态及补丁输入；Builder 记录上游 Commit、内核版本和补丁摘要 | 最新正式稳定 Tag 及其 Commit |
 | 自动触发 | `Update Checker SNAPSHOT` dispatch `Build SNAPSHOT` | `Update Checker 25.12.x` dispatch `Build 25.12.x` |
 | Release 命名 | `snapshot-<版本标识>` | `openwrt-<稳定版本号>` |
 
@@ -26,18 +26,17 @@
 
 ### SNAPSHOT 自动构建机制
 
-SNAPSHOT 不再仅依赖内核版本变化判断是否需要编译，而是以源码和补丁清单的精确内容作为构建标识：
+SNAPSHOT Builder 检出 Checker 传入的上游源码 ref，并应用仓库维护的本地 APK 补丁。需要注意：**当前 Builder 的成功构建 Actions Cache key 仅由上游 Linux 内核版本组成，补丁 SHA256 是完整性校验值，不是缓存 key 的组成部分。**因此不能将当前机制描述为“上游 Commit 与补丁摘要共同组成成功构建缓存键”。
 
-1. **定时检查上游：** `Update Checker SNAPSHOT` 每天北京时间 14:00（06:00 UTC）获取 OpenWrt 官方 `main` 最新 Commit，并解析 x86 目标实际使用的 Linux 内核版本。内核版本用于通知参考，不作为唯一更新判断条件。
-2. **计算补丁清单摘要：** Checker 对 `.github/snapshot-patches.txt` 计算 SHA256。该文件按顺序记录需要应用的第三方 PR 仓库地址、固定的 40 位 Commit SHA 和说明。
-3. **判断是否已经成功构建：** 使用上游 Commit SHA 与补丁清单 SHA256 组成缓存键：
-   `snapshot-success-<upstream-commit>-<patch-manifest-sha256>`。
-4. **自动触发 Builder：** 如果该组合没有成功构建记录，Checker 通过 `workflow_dispatch` 触发 `Build SNAPSHOT`，并传入精确的上游 Commit SHA 和补丁清单摘要。
-5. **检出并应用固定补丁：** Builder 检出指定的上游 Commit，校验补丁清单摘要，逐项获取固定 PR Commit 并按清单顺序 cherry-pick。不会跟随 PR 分支名称或浮动分支自动变化。
-6. **成功后才保存记录：** 只有编译成功、固件整理完成并成功走完 Release 上传步骤后，Builder 才保存成功构建 marker 和 Actions Cache。编译或 Release 流程失败时不会写入成功 marker，后续定时检查可再次触发构建。
-7. **Telegram 通知：** Checker 在发现尚未成功构建的组合并触发 Builder 后发送上游更新通知；Builder 在结束时发送编译结果，并包含上游 Commit、自定义 PR Commit 和运行链接。
+1. **定时检查上游：** `Update Checker SNAPSHOT` 按工作流 schedule 执行，检查 OpenWrt 官方 `main` 的更新。自动触发 Builder 时传入 `source_ref`；Builder 会检出该 ref 并解析上游完整 Commit SHA 及 x86 目标实际使用的 Linux 内核版本。
+2. **计算补丁输入摘要：** Builder 将 `.github/snapshot-patches.txt` 与 `patches/snapshot/0102-apk-libuclient-redirects.patch` 拼接后计算 SHA256。若 Checker 传入了 `patch_digest`，Builder 会比较摘要；不一致则停止构建，避免 Checker 检查后补丁输入发生变化。
+3. **成功构建缓存：** 当前 Builder 使用 `snapshot-success-<upstream-kernel-version>` 作为 Actions Cache key。成功构建 marker 内另外记录上游 Commit、内核版本、补丁摘要和补丁标识。补丁摘要用于记录及输入完整性校验，并不参与当前 cache key。
+4. **自动触发 Builder：** Checker 通过 `workflow_dispatch` 触发 `Build SNAPSHOT`，传入上游 `source_ref` 和预期 `patch_digest`。具体是否触发以 Checker 当前实现及其成功构建记录判断为准。
+5. **应用本地 APK 补丁：** Builder 拒绝 `.github/snapshot-patches.txt` 中的 HTTPS PR 地址；当前实际应用的是 `patches/snapshot/0102-apk-libuclient-redirects.patch`，将其安装到上游 `package/system/apk/patches/`，由 OpenWrt 软件包构建流程应用。同时将 APK 的 `PKG_RELEASE` 数值递增，避免沿用上游相同的软件包 release 编号。
+6. **成功后才保存记录：** 只有工作流成功、OpenWrt 编译成功且固件整理完成后，Builder 才保存成功构建 marker 和 Actions Cache。marker 记录上游 Commit、内核版本、补丁摘要及补丁标识。
+7. **Telegram 通知：** Builder 在结束时发送编译结果，包含上游 Commit、补丁标识和运行链接。
 
-当前固定 PR 清单位于 `.github/snapshot-patches.txt`。其中包含 OpenWrt [PR #27078](https://github.com/openwrt/openwrt/pull/27078) 的固定 Commit，用于修复 APK / libuclient 后端相关问题。新增或调整补丁时，应先确认补丁基于当前上游的适用性，再将完整 Commit SHA 按依赖顺序写入清单；不要使用会移动的分支名。
+当前 SNAPSHOT 使用本地补丁 `patches/snapshot/0102-apk-libuclient-redirects.patch` 修正 APK / libuclient 相关行为。`.github/snapshot-patches.txt` 仍作为补丁输入摘要的一部分参与校验，但当前 Builder 不再从该文件获取 PR Commit 并 cherry-pick。修改本地补丁时，应同步检查其对上游 APK 源码的适用性，并重新运行 SNAPSHOT 构建验证。
 
 手动运行 Checker 可用于立即检查上游是否有尚未成功构建的组合。也可以直接运行 Builder，并在 `source_ref` 中指定上游分支、Tag 或 Commit；通过 Checker 自动触发时会传入精确 Commit SHA 和对应的补丁摘要。
 
@@ -55,7 +54,7 @@ SNAPSHOT 不再仅依赖内核版本变化判断是否需要编译，而是以�
 - **目标平台：** x86/64（x86_64）。
 - **文件系统：** EXT4，根文件系统分区大小配置为 2048 MiB。
 - **启动镜像：** Legacy BIOS 与 UEFI combined 磁盘镜像，压缩输出。
-- **LuCI：** 官方 `luci-nginx`、`nginx-full`、Nginx LuCI 模块及 `uwsgi-luci-support)，包含 Argon 主题和简体中文支持。
+- **LuCI：** 官方 `luci-nginx`、`nginx-full`、Nginx LuCI 模块及 `uwsgi-luci-support`，包含 Argon 主题和简体中文支持。
 - **包管理：** 使用 OpenSSL 后端的 APK（`apk-openssl`），不选择 mbedTLS 后端。
 - **防火墙：** OpenWrt 官方 firewall4 和官方 LuCI 防火墙页面，额外集成 SONiC Fullcone。
 - **流量卸载：** 启用 OpenWrt 原生软件流量卸载，硬件流量卸载默认关闭。
@@ -117,7 +116,7 @@ sysctl -w net.ipv4.tcp_congestion_control=bbr
 ### SNAPSHOT
 
 - OpenWrt 官方 feeds 使用本次检出的官方 `main` 源码树自带配置。
-- SNAPSHOT 专属 DIY 脚本在 feeds 安装后应用 SONiC Fullcone 补丁。
+- SNAPSHOT 专属 DIY 脚本在 feeds 安装后应用 SONiC Fullcone 补丁；公共构建流程还会应用本地 APK / libuclient 补丁。
 - 固定 PR 补丁由 `.github/snapshot-patches.txt` 管理，具体 Commit 及摘要以该文件和每次构建日志为准。
 
 ### 25.12.x
@@ -134,6 +133,9 @@ sysctl -w net.ipv4.tcp_congestion_control=bbr
 - PassWall APK 仓库列表和签名公钥保存在公共固件 overlay 中。
 - 公共 Action 会执行配置检查、`make defconfig`、依赖下载和固件编译；关键包或补丁缺失时会提前失败。
 - 公共构建流程还包含对 iproute2 可选 libbpf configure 参数的兼容性修正，以及排除未使用的 `luci-app-weechat`。
+- Daeuniverse APK 仓库公钥由公共构建 Action 下载并安装；下载失败会使对应步骤失败，避免在缺少仓库信任密钥的情况下继续构建。
+- Honk 的构建准备会设置 geodata 资源目录为 `/usr/share/geodata`，并通过软件包安装/升级脚本维护服务所需配置。Honk WebSocket 补丁在未显式配置 `ws_host` 时使用 TLS Server Name 作为 Host fallback；显式配置时仍优先使用 `ws_host`。
+- x86 网络检测脚本增加通用 fallback：对没有专用网络布局的设备，将 `eth1` 作为 WAN，其余符合条件的物理以太网接口作为 LAN；无线接口会被排除。该 fallback 不是对所有 x86 主板网络布局的通用保证。
 
 第三方 feeds、软件包及补丁独立于 OpenWrt 上游维护，不能仅凭编译前检查判断运行时功能完全正常。上游变化可能导致包依赖或补丁不兼容；内核模块必须与固件使用同一套内核构建结果，不要从其他版本单独复制安装。
 
@@ -224,13 +226,21 @@ package/
 scripts/
 ├── common/
 │   ├── init-build-environment.sh # 公共编译环境初始化
-│   └── prepare-build.sh          # 公共 overlay/config/package 装载逻辑
+│   ├── prepare-build.sh          # 公共 overlay/config/package 装载逻辑
+│   └── apply-x86-network-fallback.sh # x86 通用 LAN/WAN fallback
+
 ├── snapshot/
 │   ├── diy-part1.sh
 │   └── diy-part2.sh
 └── 25.12/
     ├── diy-part1.sh
     └── diy-part2.sh
+
+patches/
+├── honk/
+│   └── 0001-use-tls-server-name-for-websocket-host.patch
+└── snapshot/
+    └── 0102-apk-libuclient-redirects.patch
 
 .github/
 ├── actions/
@@ -241,7 +251,7 @@ scripts/
 │   ├── build-25.12.yml
 │   ├── update-checker-snapshot.yml
 │   └── update-checker-25.12.yml
-└── snapshot-patches.txt          # SNAPSHOT 固定 PR Commit 清单
+└── snapshot-patches.txt          # SNAPSHOT 补丁输入摘要清单（当前不再用于 cherry-pick PR）
 ```
 
 ## 工作流与分支说明
