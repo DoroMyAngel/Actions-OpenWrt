@@ -1,900 +1,900 @@
 name: Shared OpenWrt build core
 description: Common feeds, overlays, package preparation, validation, download and firmware compilation
 inputs:
- variant:
- description: Build variant (snapshot or 25.12)
- required: true
- source_ref:
- description: Resolved upstream branch, commit or stable tag
- required: true
- feeds_conf:
- description: Version-specific feeds configuration
- required: true
- diy_p1:
- description: Version-specific DIY part 1 script
- required: true
- diy_p2:
- description: Version-specific DIY part 2 script
- required: true
- files_common_dir:
- description: Common firmware overlay
- required: true
- files_version_dir:
- description: Version-specific firmware overlay
- required: true
- package_common_dir:
- description: Common custom package directory
- required: true
+  variant:
+    description: Build variant (snapshot or 25.12)
+    required: true
+  source_ref:
+    description: Resolved upstream branch, commit or stable tag
+    required: true
+  feeds_conf:
+    description: Version-specific feeds configuration
+    required: true
+  diy_p1:
+    description: Version-specific DIY part 1 script
+    required: true
+  diy_p2:
+    description: Version-specific DIY part 2 script
+    required: true
+  files_common_dir:
+    description: Common firmware overlay
+    required: true
+  files_version_dir:
+    description: Version-specific firmware overlay
+    required: true
+  package_common_dir:
+    description: Common custom package directory
+    required: true
 outputs:
- compile_status:
- description: Compilation and metadata status
- value: ${{ steps.compile.outputs.status }}
+  compile_status:
+    description: Compilation and metadata status
+    value: ${{ steps.compile.outputs.status }}
 runs:
- using: composite
- steps:
- - name: Fix iproute2 optional libbpf configure argument
- shell: bash
- working-directory: openwrt
- run: |
- set -euo pipefail
- python3 - <<'PY'
- import re
-
- from pathlib import Path
-
- makefile = Path("package/network/utils/iproute2/Makefile")
- content = makefile.read_text()
- pattern = re.compile(
- r'(?m)^CONFIGURE_ARGS[ \t]*\+=[ \t]*\\\n'
- r'[ \t]*--include_dir="\$\(TOOLCHAIN_ROOT_DIR\)/usr/include"[ \t]*\\\n'
- r'[ \t]*--libbpf_force=\$\(LIBBPF_FORCE\)[ \t]*\\\n'
- r'[ \t]*--color=auto[ \t]*$'
- )
- matches = list(pattern.finditer(content))
- if len(matches) != 1:
- raise SystemExit(
- f"ERROR: expected exactly one iproute2 LIBBPF_FORCE CONFIGURE_ARGS block; found {len(matches)}; refusing to patch"
- )
-
- replacement = (
- 'CONFIGURE_ARGS += \\\n'
- '\t--include_dir="$(TOOLCHAIN_ROOT_DIR)/usr/include" \\\n'
- '\t$(if $(LIBBPF_FORCE),--libbpf_force=$(LIBBPF_FORCE)) \\\n'
- '\t--color=auto'
- )
- patched, count = pattern.subn(lambda _: replacement, content, count=1)
- if count != 1:
- raise SystemExit("ERROR: iproute2 libbpf patch replacement failed")
- makefile.write_text(patched)
-
- updated = makefile.read_text()
- conditional = "$(if $(LIBBPF_FORCE),--libbpf_force=$(LIBBPF_FORCE))"
- if updated.count(conditional) != 1:
- raise SystemExit("ERROR: iproute2 libbpf conditional patch verification failed")
- if "--libbpf_force=$(LIBBPF_FORCE)" in updated.replace(conditional, ""):
- raise SystemExit("ERROR: unconditional --libbpf_force argument remains")
- print("Applied iproute2 patch: omit --libbpf_force when LIBBPF_FORCE is empty")
- PY
-
- - name: Load custom feeds and DIY part 1
- shell: bash
- env:
- FIRMWARE_VARIANT: ${{ inputs.variant }}
- FEEDS_CONF: ${{ inputs.feeds_conf }}
- DIY_P1_SH: ${{ inputs.diy_p1 }}
- run: |
- set -euo pipefail
- if [[ "$FIRMWARE_VARIANT" == "snapshot" ]]; then
- if [[ -e "$FEEDS_CONF" ]]; then
- cat "$FEEDS_CONF" >> openwrt/feeds.conf.default
- fi
- else
- test -f "$FEEDS_CONF"
- cp "$FEEDS_CONF" openwrt/feeds.conf.default
- fi
- chmod +x "$DIY_P1_SH"
- cd openwrt
- "$GITHUB_WORKSPACE/$DIY_P1_SH"
-
- - name: Update and install feeds
- shell: bash
- run: |
- set -euo pipefail
- cd openwrt
- ./scripts/feeds update -a
- ./scripts/feeds install -a
-
- - name: Update Sing-box and Xray to latest upstream releases
- shell: bash
- working-directory: openwrt
- run: |
- set -euo pipefail
-
- update_release_source() {
- local repo="$1"
- local package="$2"
- local makefile="feeds/packages/net/$package/Makefile"
- local release_json tag version archive hash
-
- test -f "$makefile" || {
- echo "::error::Official OpenWrt package Makefile not found: $makefile"
- exit 1
- }
- test -L "package/feeds/packages/$package" || {
- echo "::error::Expected official packages feed link is missing: package/feeds/packages/$package"
- exit 1
- }
- test "$(readlink -f "package/feeds/packages/$package")" = "$(readlink -f "feeds/packages/net/$package")" || {
- echo "::error::Package $package is not resolved from the official packages feed"
- exit 1
- }
-
- release_json="$(mktemp)"
- archive="$(mktemp)"
- curl -fsSL --retry 3 -H 'Accept: application/vnd.github+json' \
- "https://api.github.com/repos/$repo/releases/latest" -o "$release_json"
- tag="$(jq -er '.tag_name | select(test("^v[0-9]"))' "$release_json")"
- if [[ "$(jq -r '.draft' "$release_json")" != "false" || "$(jq -r '.prerelease' "$release_json")" != "false" ]]; then
- echo "::error::GitHub latest endpoint returned a draft or prerelease for $repo"
- exit 1
- fi
- version="${tag#v}"
- curl -fsSL --retry 3 --retry-delay 2 \
- "https://codeload.github.com/$repo/tar.gz/refs/tags/$tag" -o "$archive"
- hash="$(sha256sum "$archive" | awk '{print $1}')"
- test "${#hash}" -eq 64
-
- python3 - "$makefile" "$version" "$hash" "$repo" <<'PY'
- from pathlib import Path
- import re
- import sys
-
- path = Path(sys.argv[1])
- version, digest, repo = sys.argv[2:]
- content = path.read_text()
- for key, value in (("PKG_VERSION", version), ("PKG_HASH", digest)):
- pattern = re.compile(rf"(?m)^{key}:=.*$")
- updated, count = pattern.subn(f"{key}:={value}", content)
- if count != 1:
- raise SystemExit(
- f"ERROR: expected exactly one {key} in {path}; found {count}"
- )
- content = updated
-
- expected_source = (
- f"PKG_SOURCE_URL:=https://codeload.github.com/{repo}/tar.gz/v$(PKG_VERSION)?"
- )
- source_lines = [
- line for line in content.splitlines()
- if line.startswith("PKG_SOURCE_URL:=")
- ]
- if len(source_lines) != 1 or source_lines[0] != expected_source:
- raise SystemExit(
- f"ERROR: {path} does not use the expected codeload source for {repo}"
- )
-
- path.write_text(content)
- check = path.read_text()
- if check.count(f"PKG_VERSION:={version}") != 1 or check.count(f"PKG_HASH:={digest}") != 1:
- raise SystemExit(f"ERROR: failed to verify updated version/hash in {path}")
- print(f"Updated {path}: {repo} {version}, SHA256 {digest}")
- PY
- echo "$package upstream release: $tag ($repo)"
- echo "$package upstream source SHA256: $hash"
- echo "${package^^}_UPSTREAM_VERSION=$version" >> "$GITHUB_ENV"
- rm -f "$release_json" "$archive"
- }
-
- update_release_source SagerNet/sing-box sing-box
- update_release_source XTLS/Xray-core xray-core
-
- echo "Verified Sing-box and Xray use official OpenWrt package definitions with latest stable upstream release sources."
-
- - name: Allow locked Cargo downloads for shadowsocks-rust
- if: inputs.variant == 'snapshot'
- shell: bash
- working-directory: openwrt
- run: |
- set -euo pipefail
- makefile="feeds/passwall_packages/shadowsocks-rust/Makefile"
- test -f "$makefile"
- python3 - "$makefile" <<'PY'
- from pathlib import Path
- import sys
-
- path = Path(sys.argv[1])
- content = path.read_text()
- include = "include $(RUST_MK_DIR)/rust-package.mk"
- assignment = "CARGO_PKG_ARGS:=--locked"
- if content.count(include) != 1:
- raise SystemExit(
- f"ERROR: expected exactly one rust-package.mk include in {path}; "
- f"found {content.count(include)}"
- )
- if "PKG_VERSION:=1.25.0" not in content:
- raise SystemExit("ERROR: unexpected shadowsocks-rust package version; refusing to patch")
- old_depends = "DEPENDS:=$$(RUST_ARCH_DEPENDS)"
- new_depends = "DEPENDS:=$$(RUST_PKG_DEPENDS)"
- if content.count(old_depends) != 1:
- raise SystemExit(
- f"ERROR: expected exactly one legacy Rust dependency declaration; "
- f"found {content.count(old_depends)}"
- )
- if assignment in content:
- raise SystemExit("ERROR: shadowsocks-rust Cargo argument override already exists")
- content = content.replace(
- include,
- include
- + "\n\n# This feed does not ship a Cargo vendor tree; fetch Cargo.lock-pinned crates online.\n"
- + assignment,
- 1,
- )
- content = content.replace(old_depends, new_depends, 1)
- path.write_text(content)
- updated = path.read_text()
- if updated.count(assignment) != 1 or updated.count(new_depends) != 1:
- raise SystemExit("ERROR: failed to apply shadowsocks-rust Cargo/dependency fixes")
- print("Patched shadowsocks-rust: online locked Cargo fetch and correct Rust runtime dependency.")
- PY
- grep -n -E -A2 -B2 'CARGO_PKG_ARGS:=--locked|RUST_PKG_DEPENDS' "$makefile"
-
- - name: Fetch Honk source and read its Rust toolchains
- shell: bash
- working-directory: openwrt
- env:
- FIRMWARE_VARIANT: ${{ inputs.variant }}
- run: |
- set -euo pipefail
- HONK_SRC_DIR="feeds/daeuniverse/honk/src"
- if [[ ! -d "$HONK_SRC_DIR/.git" ]]; then
- # Both snapshot and 25.12 track the latest commit on Honk's upstream default branch.
- git clone --depth 1 https://github.com/daeuniverse/honk.git "$HONK_SRC_DIR"
- fi
- echo "Honk source commit: $(git -C "$HONK_SRC_DIR" rev-parse HEAD)"
- echo "Honk source description: $(git -C "$HONK_SRC_DIR" describe --tags --always 2>/dev/null || git -C "$HONK_SRC_DIR" rev-parse --short HEAD)"
- test -f "$HONK_SRC_DIR/rust-toolchain.toml"
- test -f "$HONK_SRC_DIR/crates/honk-ebpf/rust-toolchain.toml"
- python3 - "$HONK_SRC_DIR" <<'PY'
- import pathlib
- import re
- import sys
-
- root = pathlib.Path(sys.argv[1])
- for name, rel in (
- ("stable", "rust-toolchain.toml"),
- ("ebpf", "crates/honk-ebpf/rust-toolchain.toml"),
- ):
- text = (root / rel).read_text()
- channel_match = re.search(r"""(?m)^\s*channel\s*=\s*["']([^"']+)["']""", text)
- if not channel_match:
- raise SystemExit(f"ERROR: missing toolchain.channel in {rel}")
- components_match = re.search(r"""(?ms)^\s*components\s*=\s*\[(.*?)\]""", text)
- components = re.findall(r"""["']([^"']+)["']""", components_match.group(1)) if components_match else []
- print(f"HONK_{name.upper()}_TOOLCHAIN={channel_match.group(1)}")
- print(f"HONK_{name.upper()}_COMPONENTS={' '.join(components)}")
- PY
- - name: Apply Honk WebSocket Host/SNI fallback
- shell: bash
- working-directory: openwrt
- run: |
- set -euo pipefail
- source_file="feeds/daeuniverse/honk/src/crates/honk-outbound/src/proxy/transport.rs"
- patch_file="$GITHUB_WORKSPACE/patches/honk/0001-use-tls-server-name-for-websocket-host.patch"
- test -f "$source_file"
- test -f "$patch_file"
-
- python3 - "$source_file" <<'PY'
- from pathlib import Path
- import sys
-
- path = Path(sys.argv[1])
- content = path.read_text()
- fallback = '.unwrap_or_else(|| bracket_ipv6_host(&node.tls_server_name()).into_owned());'
- legacy = '.map_or(host, bracket_ipv6_host);'
- if fallback in content:
- print("Honk upstream already contains the WebSocket Host/SNI fallback; no patch needed.")
- elif content.count(legacy) == 1:
- print("Honk source matches the expected pre-fix implementation; patch will be applied.")
- else:
- raise SystemExit(
- "ERROR: Honk WebSocket Host implementation is neither the known unfixed "
- "version nor the expected fixed version; refusing to patch."
- )
- PY
-
- if ! grep -Fq '.unwrap_or_else(|| bracket_ipv6_host(&node.tls_server_name()).into_owned());' "$source_file"; then
- git -C feeds/daeuniverse/honk/src apply --check "$patch_file"
- git -C feeds/daeuniverse/honk/src apply "$patch_file"
- fi
-
- grep -Fq '.filter(|name| !name.is_empty())' "$source_file"
- grep -Fq '.map(|name| bracket_ipv6_host(name).into_owned())' "$source_file"
- grep -Fq '.unwrap_or_else(|| bracket_ipv6_host(&node.tls_server_name()).into_owned());' "$source_file"
- echo "Verified Honk WebSocket Host behavior: explicit ws_host takes priority; otherwise TLS SNI is used."
- - name: Configure Honk geodata asset directory
- shell: bash
- working-directory: openwrt
- run: |
- set -euo pipefail
- python3 - <<'PY'
- from pathlib import Path
-
- init = Path("feeds/daeuniverse/honk/files/honk.init")
- makefile = Path("feeds/daeuniverse/honk/Makefile")
- env_line = " procd_append_param env DAE_LOCATION_ASSET=/usr/share/geodata"
-
- if not init.is_file() or not makefile.is_file():
- raise SystemExit("ERROR: Honk init script or package Makefile is missing")
-
- # Put the asset directory in the packaged init script for fresh firmware.
- init_text = init.read_text()
- import re
-
- close_matches = list(re.finditer(r"(?m)^([ \t]*)procd_close_instance[ \t]*$", init_text))
- if len(close_matches) != 1:
- raise SystemExit(
- "ERROR: expected exactly one procd_close_instance line in Honk init script; "
- f"found {len(close_matches)}"
- )
- if env_line.strip() not in init_text:
- match = close_matches[0]
- indented_env_line = match.group(1) + env_line.strip()
- init_text = (
- init_text[:match.start()]
- + indented_env_line + "\n"
- + init_text[match.start():]
- )
- init.write_text(init_text)
- if init.read_text().count(env_line.strip()) != 1:
- raise SystemExit("ERROR: failed to configure DAE_LOCATION_ASSET in Honk init script")
-
- # Re-apply the setting after a future APK install/upgrade, which may
- # replace /etc/init.d/honk with the upstream version.
- make_text = makefile.read_text()
- postinst_start = "define Package/honk/postinst\n"
- postinst_end = "\nendef"
- if make_text.count(postinst_start) != 1:
- raise SystemExit("ERROR: expected exactly one Honk postinst block")
- block_start = make_text.index(postinst_start)
- block_end = make_text.index(postinst_end, block_start)
- postinst = make_text[block_start:block_end]
-
- # Make requires $$ here so the generated shell script receives a literal $.
- guard = '[ -z "$${IPKG_INSTROOT}" ] || exit 0'
- if postinst.count(guard) != 1:
- raise SystemExit(
- "ERROR: expected exactly one Make-escaped IPKG_INSTROOT guard "
- "inside Honk postinst; "
- f"found {postinst.count(guard)}"
- )
-
- marker = "Keep the custom geodata asset directory across Honk package upgrades."
- upgrade_patch = "\n".join([
- "# Keep the custom geodata asset directory across Honk package upgrades.",
- "if [ -f /etc/init.d/honk ] && ! grep -Fq 'procd_append_param env DAE_LOCATION_ASSET=/usr/share/geodata' /etc/init.d/honk; then",
- " sed -i '/^[[:space:]]*procd_close_instance[[:space:]]*/i\\ procd_append_param env DAE_LOCATION_ASSET=/usr/share/geodata' /etc/init.d/honk",
- "fi",
- ])
- marker_count = postinst.count(marker)
- if marker_count > 1:
- raise SystemExit("ERROR: duplicate Honk geodata postinst patch marker")
- if marker_count == 0:
- patched_postinst = postinst.replace(
- guard, guard + "\n" + upgrade_patch, 1
- )
- make_text = (
- make_text[:block_start]
- + patched_postinst
- + make_text[block_end:]
- )
- makefile.write_text(make_text)
-
- verified_init = init.read_text()
- verified_make = makefile.read_text()
- if verified_init.count(env_line.strip()) != 1:
- raise SystemExit("ERROR: Honk init script verification failed")
- if verified_make.count("Keep the custom geodata asset directory across Honk package upgrades.") != 1:
- raise SystemExit("ERROR: Honk postinst upgrade-persistence verification failed")
- if "sed -i" not in verified_make or "DAE_LOCATION_ASSET=/usr/share/geodata" not in verified_make:
- raise SystemExit("ERROR: Honk postinst does not restore the asset environment variable")
- print("Configured Honk DAE_LOCATION_ASSET=/usr/share/geodata in the packaged init script and APK postinst.")
- PY
- - name: Add latest Argon theme package
- shell: bash
- run: |
- set -euo pipefail
- git clone --depth 1 https://github.com/jerrykuku/luci-theme-argon.git /tmp/luci-theme-argon
- ARGON_COMMIT="$(git -C /tmp/luci-theme-argon rev-parse HEAD)"
- echo "Argon upstream commit: $ARGON_COMMIT"
- mkdir -p openwrt/package/luci-theme-argon
- git -C /tmp/luci-theme-argon archive HEAD | tar -x -C openwrt/package/luci-theme-argon
- test -f openwrt/package/luci-theme-argon/Makefile
-
- - name: Exclude unused WeeChat LuCI package
- shell: bash
- run: |
- set -euo pipefail
- cd openwrt
- ./scripts/feeds uninstall luci-app-weechat
- if find package/feeds -name 'luci-app-weechat' -print -quit | grep -q .; then
- echo "ERROR: luci-app-weechat is still installed in package feeds"
- exit 1
- fi
-
- - name: Add latest WeChat Push package
- shell: bash
- run: |
- set -euo pipefail
- git clone --depth 1 https://github.com/tty228/luci-app-wechatpush.git /tmp/luci-app-wechatpush
- WECHATPUSH_COMMIT="$(git -C /tmp/luci-app-wechatpush rev-parse HEAD)"
- echo "WeChat Push upstream commit: $WECHATPUSH_COMMIT"
- mkdir -p openwrt/package/luci-app-wechatpush
- git -C /tmp/luci-app-wechatpush archive HEAD | tar -x -C openwrt/package/luci-app-wechatpush
- test -f openwrt/package/luci-app-wechatpush/Makefile
- test -f openwrt/package/luci-app-wechatpush/po/zh_Hans/wechatpush.po
-
- - name: Load shared configuration and run DIY part 2
- shell: bash
- env:
- FEEDS_CONF: ${{ inputs.feeds_conf }}
- DIY_P2_SH: ${{ inputs.diy_p2 }}
- FILES_COMMON_DIR: ${{ inputs.files_common_dir }}
- FILES_VERSION_DIR: ${{ inputs.files_version_dir }}
- PACKAGE_COMMON_DIR: ${{ inputs.package_common_dir }}
- PACKAGE_VERSION_DIR: package/${{ inputs.variant }}
- CONFIG_FILE: config/.config
- FIRMWARE_VARIANT: ${{ inputs.variant }}
- run: |
- set -euo pipefail
- bash "$GITHUB_WORKSPACE/scripts/common/prepare-build.sh"
-
- # The QoSify LuCI application is backported into package/luci-app-qosify
- # for 25.12; retain the application and generated Chinese translation.
- if [[ "$FIRMWARE_VARIANT" == "25.12" ]]; then
- test -f openwrt/package/luci-app-qosify/Makefile
- test -f openwrt/package/luci-app-qosify/po/zh_Hans/qosify.po
- grep -Fxq 'CONFIG_PACKAGE_luci-app-qosify=y' openwrt/.config
- grep -Fxq 'CONFIG_PACKAGE_luci-i18n-qosify-zh-cn=y' openwrt/.config
- echo "25.12 QoSify LuCI backport and Chinese translation are enabled."
- fi
-
- chmod +x "$DIY_P2_SH"
- cd openwrt
-
- # Keep externally hosted custom feeds out of the generated official OpenWrt repository list.
- python3 - <<'PY'
- from pathlib import Path
-
- feeds = Path("include/feeds.mk")
- content = feeds.read_text()
- start = content.index("define FeedSourcesAppendAPK")
- end = content.index("endef", start)
- apk_block = content[start:end]
- old = '$(if $(CONFIG_FEED_$(feed)),' + ' ' + chr(92)
- new = '$(if $(and $(CONFIG_FEED_$(feed)),$(if $(filter passwall2 passwall_packages passwall_luci lucky daeuniverse,$(feed)),,y)),' + ' ' + chr(92)
- if apk_block.count(old) != 1:
- raise SystemExit("ERROR: expected exactly one feed condition in FeedSourcesAppendAPK")
- apk_block = apk_block.replace(old, new, 1)
- feeds.write_text(content[:start] + apk_block + content[end:])
- PY
- grep -Fq '$(filter passwall2 passwall_packages passwall_luci lucky daeuniverse,$(feed))' <(sed -n '/define FeedSourcesAppendAPK/,/endef/p' include/feeds.mk)
- ! sed -n '/define FeedSourcesAppendOPKG/,/endef/p' include/feeds.mk | grep -Fq '$(filter passwall'
- "$GITHUB_WORKSPACE/$DIY_P2_SH"
-
-
- - name: Export Honk Rust toolchain versions
- id: honk_toolchains
- shell: bash
- working-directory: openwrt/feeds/daeuniverse/honk/src
- run: |
- set -euo pipefail
- python3 - <<'PY' >> "$GITHUB_OUTPUT"
- import pathlib
- import re
-
- configs = {
- "stable": pathlib.Path("rust-toolchain.toml"),
- "nightly": pathlib.Path("crates/honk-ebpf/rust-toolchain.toml"),
- }
- for key, path in configs.items():
- text = path.read_text()
- match = re.search(r'''(?m)^\s*channel\s*=\s*["']([^"']+)["']''', text)
- if not match:
- raise SystemExit(f"ERROR: missing channel in {path}")
- print(f"{key}={match.group(1)}")
- PY
- echo "Honk toolchain versions exported for the following installer steps"
-
- # Reuse the installer from the last known successful build; only versions are read from Honk.
- - name: Install Honk Rust stable toolchain
- uses: dtolnay/rust-toolchain@stable
- with:
- toolchain: ${{ steps.honk_toolchains.outputs.stable }}
- target: x86_64-unknown-linux-musl
-
- - name: Install Honk Rust nightly toolchain
- uses: dtolnay/rust-toolchain@stable
- with:
- toolchain: ${{ steps.honk_toolchains.outputs.nightly }}
- components: rust-src, llvm-tools
-
- - name: Explicitly install and verify Honk musl target
- shell: bash
- env:
- HONK_STABLE_TOOLCHAIN: ${{ steps.honk_toolchains.outputs.stable }}
- run: |
- set -euo pipefail
- echo "Installing x86_64-unknown-linux-musl for Honk stable toolchain: $HONK_STABLE_TOOLCHAIN"
- rustup toolchain list
- rustup target add --toolchain "$HONK_STABLE_TOOLCHAIN" x86_64-unknown-linux-musl
- sysroot="$(rustup run "$HONK_STABLE_TOOLCHAIN" rustc --print sysroot)"
- target_libdir="$(rustup run "$HONK_STABLE_TOOLCHAIN" rustc --print target-libdir --target x86_64-unknown-linux-musl)"
- echo "Pinned stable sysroot: $sysroot"
- echo "Pinned musl target libdir: $target_libdir"
- test -d "$target_libdir"
- compgen -G "$target_libdir/libcore-*.rlib" >/dev/null || {
- echo "::error::libcore for x86_64-unknown-linux-musl is missing from $target_libdir"
- exit 1
- }
- ls -lh "$target_libdir"/libcore-*.rlib
-
- - name: Install Honk build dependencies
- shell: bash
- run: |
- set -euo pipefail
- sudo apt-get update
- sudo apt-get install -y clang llvm libbpf-dev pkg-config cmake libclang-dev zstd \
- build-essential bzip2 perl python3 rsync unzip git ca-certificates file
-
- - name: Install pinned Honk bpf-linker
- shell: bash
- run: |
- set -euo pipefail
- BPF_LINKER_VERSION="0.11.0"
- BPF_LINKER_SHA256="10f62ba9ab7e544d538370552660efcb4f1a19153d5752bbf0f6b51f3bada450"
- archive="$RUNNER_TEMP/bpf-linker.tar.zst"
- curl -fsSL --retry 3 -o "$archive" "https://github.com/aya-rs/bpf-linker/releases/download/v$BPF_LINKER_VERSION/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
- echo "$BPF_LINKER_SHA256 $archive" | sha256sum -c -
- zstd -dc "$archive" | tar -xf - -C "$HOME/.cargo/bin"
- "$HOME/.cargo/bin/bpf-linker" --version
- echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-
- - name: Add diagnostics and pin Cargo/Rustc in Honk build script
- shell: bash
- working-directory: openwrt
- run: |
- set -euo pipefail
- python3 - <<'PY'
- from pathlib import Path
-
- path = Path("feeds/daeuniverse/honk/build.sh")
- content = path.read_text()
- needle = """esac
-
- # OpenWrt's build system exports flags for autotools style packages; the Rust
- # crates and CMake derive their own flags from the compiler wrappers below
- unset CFLAGS CPPFLAGS CXXFLAGS LDFLAGS RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
- """
- replacement = """esac
-
- # Resolve the Rust tools from the toolchain file copied into PKG_BUILD_DIR.
- # Use rustup proxy binaries so the root stable pin and the eBPF
- # crate's separate nightly pin are both honored by their working directories.
- PATH="$HOME/.cargo/bin:$PATH"
- export PATH
- if ! command -v rustup >/dev/null 2>&1; then
- echo "honk: rustup is not available on PATH" >&2
- exit 1
- fi
- echo "honk: active Rust toolchain: $(rustup show active-toolchain)"
- # Keep the rustup proxy binaries, not concrete toolchain binaries:
- # the eBPF build changes into its own directory and must resolve its
- # separately pinned nightly toolchain through rust-toolchain.toml.
- CARGO="$HOME/.cargo/bin/cargo"
- RUSTC="$HOME/.cargo/bin/rustc"
- test -x "$CARGO"
- test -x "$RUSTC"
- export CARGO RUSTC
- echo "honk: Cargo rustup proxy: $CARGO"
- echo "honk: Rustc rustup proxy: $RUSTC"
- echo "honk: resolved Cargo: $(rustup which cargo)"
- echo "honk: resolved Rustc: $(rustup which rustc)"
- "$CARGO" -Vv
- "$RUSTC" -vV
- rust_sysroot="$("$RUSTC" --print sysroot)"
- target_libdir="$("$RUSTC" --print target-libdir --target "$target")"
- echo "honk: Rust sysroot: $rust_sysroot"
- echo "honk: target library directory: $target_libdir"
- set -- "$target_libdir"/libcore-*.rlib
- if [ ! -f "$1" ]; then
- echo "honk: libcore for $target is missing from $target_libdir" >&2
- exit 1
- fi
- ls -lh "$target_libdir"/libcore-*.rlib
-
- # OpenWrt's build system exports flags for autotools style packages; the Rust
- # crates and CMake derive their own flags from the compiler wrappers below
- unset CFLAGS CPPFLAGS CXXFLAGS LDFLAGS RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
- """
- if content.count(needle) != 1:
- raise SystemExit(
- f"ERROR: expected exactly one Honk build.sh insertion point; found {content.count(needle)}"
- )
- content = content.replace(needle, replacement, 1)
- cargo_command = ' cargo build --release -p honk-core --features ebpf,native-ui --target "${target}"'
- if content.count(cargo_command) != 1:
- raise SystemExit(
- f"ERROR: expected exactly one Honk cargo build command; found {content.count(cargo_command)}"
- )
- content = content.replace(
- cargo_command,
- ' "$CARGO" build --release -p honk-core --features ebpf,native-ui --target "${target}"',
- 1,
- )
- path.write_text(content)
- print("Patched Honk build.sh with rustup-proxy diagnostics and pinned Cargo invocation.")
- PY
- grep -n -A24 -B4 'Resolve the Rust tools' feeds/daeuniverse/honk/build.sh
-
- - name: Add latest Loyalsoldier geo data
- shell: bash
- working-directory: openwrt
- run: |
- set -euo pipefail
- GEODATA_DIR="files/usr/share/geodata"
- BASE_URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download"
- mkdir -p "$GEODATA_DIR"
- for name in geoip geosite; do
- curl --fail --location --retry 3 --retry-delay 2 "$BASE_URL/$name.dat" -o "$GEODATA_DIR/$name.dat"
- curl --fail --location --retry 3 --retry-delay 2 "$BASE_URL/$name.dat.sha256sum" -o "/tmp/$name.dat.sha256sum"
- (cd "$GEODATA_DIR" && sha256sum -c "/tmp/$name.dat.sha256sum")
- chmod 0644 "$GEODATA_DIR/$name.dat"
- test -s "$GEODATA_DIR/$name.dat"
- echo "Added $name.dat ($(du -h "$GEODATA_DIR/$name.dat" | cut -f1))"
- done
- ls -lh "$GEODATA_DIR"
-
- - name: Install Daeuniverse APK repository key
- shell: bash
- working-directory: openwrt
- run: |
- set -euo pipefail
- key_dir="files/etc/apk/keys"
- key_file="$key_dir/daeuniverse.pem"
- mkdir -p "$key_dir"
- curl -fsSL --retry 3 --retry-delay 2 \
- https://openwrt.daeuniverse.org/public-key.pem \
- -o "$key_file"
- test -s "$key_file"
- openssl pkey -pubin -in "$key_file" -noout
- chmod 0644 "$key_file"
- echo "Installed and validated the Daeuniverse APK repository public key."
-
- - name: Validate configuration and download packages
- shell: bash
- env:
- FIRMWARE_VARIANT: ${{ inputs.variant }}
- FILES_VERSION_DIR: ${{ inputs.files_version_dir }}
- PACKAGE_COMMON_DIR: ${{ inputs.package_common_dir }}
- working-directory: openwrt
- run: |
- set -euo pipefail
- set -x
- case "$FIRMWARE_VARIANT" in
- snapshot)
- passwall_feed_base='https://sourceforge.net/projects/openwrt-passwall-build/files/snapshots/packages/x86_64'
- expected_overlay="files/snapshot/etc/apk/repositories.d/passwall.list"
- daeuniverse_overlay="files/snapshot/etc/apk/repositories.d/daeuniverse.list"
- ;;
- 25.12)
- passwall_feed_base='https://sourceforge.net/projects/openwrt-passwall-build/files/releases/packages-25.12/x86_64'
- expected_overlay="files/25.12/etc/apk/repositories.d/passwall.list"
- daeuniverse_overlay="files/25.12/etc/apk/repositories.d/daeuniverse.list"
- ;;
- *)
- echo "ERROR: unsupported firmware variant: $FIRMWARE_VARIANT" >&2
- exit 1
- ;;
- esac
- test "$FILES_VERSION_DIR/etc/apk/repositories.d/passwall.list" = "$expected_overlay"
- test -f "$GITHUB_WORKSPACE/$expected_overlay"
- test -f "$GITHUB_WORKSPACE/$daeuniverse_overlay"
- test -f files/etc/apk/keys/daeuniverse.pem
- openssl pkey -pubin -in files/etc/apk/keys/daeuniverse.pem -noout
- grep -Fxq '@daeuniverse https://openwrt.daeuniverse.org/25.12/packages/x86_64/packages.adb' "$GITHUB_WORKSPACE/$daeuniverse_overlay"
- grep -Fxq '@daeuniverse https://openwrt.daeuniverse.org/25.12/packages/x86_64/packages.adb' files/etc/apk/repositories.d/daeuniverse.list
- test -f files/etc/apk/repositories.d/passwall.list
- cmp -s "$GITHUB_WORKSPACE/$expected_overlay" files/etc/apk/repositories.d/passwall.list
- for feed in passwall2 passwall_packages passwall_luci; do
- grep -Fxq "${passwall_feed_base}/${feed}/packages.adb" "$GITHUB_WORKSPACE/$expected_overlay"
- grep -Fxq "${passwall_feed_base}/${feed}/packages.adb" files/etc/apk/repositories.d/passwall.list
- done
- test "$(grep -c '^https://sourceforge.net/projects/openwrt-passwall-build/' "$GITHUB_WORKSPACE/$expected_overlay")" -eq 3
- test "$(grep -c '^https://sourceforge.net/projects/openwrt-passwall-build/' files/etc/apk/repositories.d/passwall.list)" -eq 3
- test -f files/etc/apk/keys/openwrt-passwall-build.pem
- make defconfig
-
- # Preserve required kernel tracing, BPF/BTF and XDP capabilities.
- required_kernel_options=(
- CONFIG_KERNEL_FTRACE
- CONFIG_KERNEL_BPF_EVENTS
- CONFIG_KERNEL_FUNCTION_TRACER
- CONFIG_KERNEL_DYNAMIC_FTRACE
- CONFIG_KERNEL_DEBUG_INFO
- CONFIG_KERNEL_DEBUG_INFO_BTF
- CONFIG_KERNEL_XDP_SOCKETS
- )
- for option in "${required_kernel_options[@]}"; do
- if ! grep -qx "${option}=y" .config; then
- echo "ERROR: required kernel option is missing or disabled: ${option}=y" >&2
- exit 1
- fi
- echo "Verified required kernel option: ${option}=y"
- done
-
- grep -q '^CONFIG_PACKAGE_apk-openssl=y' .config
- ! grep -q '^CONFIG_PACKAGE_apk-mbedtls=y' .config
- grep -q '^CONFIG_PACKAGE_luci-nginx=y' .config
- ! grep -q '^CONFIG_PACKAGE_luci=y' .config
- ! grep -q '^CONFIG_PACKAGE_luci-ssl=y' .config
- grep -q '^CONFIG_PACKAGE_nginx-full=y' .config
- ! grep -q '^CONFIG_PACKAGE_nginx-ssl=y' .config
- grep -q '^CONFIG_PACKAGE_nginx-mod-luci=y' .config
- grep -q '^CONFIG_PACKAGE_nginx-mod-ubus=y' .config
- grep -q '^CONFIG_PACKAGE_uwsgi-luci-support=y' .config
- ! grep -q '^CONFIG_PACKAGE_uhttpd[^=]*=y' .config
- test -f package/vlmcsd/Makefile
- grep -q '^CONFIG_PACKAGE_vlmcsd=y' .config
- grep -q '^CONFIG_PACKAGE_luci-app-wechatpush=y' .config
- grep -q '^CONFIG_PACKAGE_luci-app-wechatpush_Local_Disk_Information_Detection=y' .config
- grep -q '^CONFIG_PACKAGE_luci-app-wechatpush_Host_Information_Detection=y' .config
- ! grep -q '^CONFIG_PACKAGE_luci-app-wechatpush_Enable_Traffic_Monitoring=y' .config
- grep -q '^CONFIG_PACKAGE_luci-i18n-wechatpush-zh-cn=y' .config
- ! grep -q '^CONFIG_PACKAGE_luci-app-vlmcsd=y' .config
- ! grep -q '^CONFIG_PACKAGE_luci-i18n-vlmcsd-zh-cn=y' .config
- grep -q '^CONFIG_TARGET_x86_64=y' .config
- grep -q '^CONFIG_TARGET_ROOTFS_EXT4FS=y' .config
- grep -q '^CONFIG_GRUB_IMAGES=y' .config
- grep -q '^CONFIG_GRUB_EFI_IMAGES=y' .config
- ! grep -q '^CONFIG_PACKAGE_luci-app-turboacc=y' .config
- ! grep -q '^CONFIG_PACKAGE_TURBOACC_' .config
- test ! -d package/turboacc
- test -f files/etc/uci-defaults/zz-sonic-fullcone
- test -f package/network/config/firewall4/patches/001-sonic-fullcone.patch
- test -f feeds/luci/applications/luci-app-firewall/patches/001-add-fullcone-options.patch
- find target/linux/generic/hack-* -maxdepth 1 -name '984-add-sonic-fullcone-support.patch' -print -quit | grep -q .
- grep -q '^CONFIG_PACKAGE_kmod-tcp-bbr=y' .config
- grep -q '^CONFIG_PACKAGE_qosify=y' .config
- grep -q '^CONFIG_PACKAGE_kmod-sched-cake=y' .config
- grep -q '^CONFIG_PACKAGE_kmod-sched-flower=y' .config
- grep -q '^CONFIG_PACKAGE_kmod-ifb=y' .config
- if [[ "$FIRMWARE_VARIANT" == "25.12" ]]; then
- ! grep -q '^CONFIG_PACKAGE_luci-app-qosify=y' .config
- ! grep -q '^CONFIG_PACKAGE_luci-i18n-qosify-zh-cn=y' .config
- fi
- grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config
- grep -q '^CONFIG_KERNEL_BPF_EVENTS=y' .config
- grep -q '^CONFIG_KERNEL_XDP_SOCKETS=y' .config
- grep -q '^CONFIG_PACKAGE_vmlinux-btf-builtin=y' .config
- grep -q '^CONFIG_PACKAGE_honk=y' .config
- grep -q '^CONFIG_PACKAGE_honk-geodata-none=y' .config
- grep -q '^CONFIG_PACKAGE_luci-lib-daeuniverse=y' .config
- grep -q '^CONFIG_PACKAGE_luci-app-honk=y' .config
- grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config
-
- # Honk's package Makefile expects its upstream source tree at honk/src.
- # Both firmware variants follow Honk's upstream default branch.
- HONK_SRC_DIR="feeds/daeuniverse/honk/src"
- if [[ ! -d "$HONK_SRC_DIR/.git" ]]; then
- # Both snapshot and 25.12 track the latest commit on Honk's upstream default branch.
- git clone --depth 1 https://github.com/daeuniverse/honk.git "$HONK_SRC_DIR"
- fi
- test -f "$HONK_SRC_DIR/Cargo.toml"
- test -f "$HONK_SRC_DIR/ci/fetch-doona.sh"
- grep -Eq '^[[:space:]]*PROVIDES:=@vmlinux-btf' feeds/daeuniverse/vmlinux-btf-builtin/Makefile
- grep -Eq '^[[:space:]]*DEPENDS:=' feeds/daeuniverse/honk/Makefile
- grep -q '+vmlinux-btf' feeds/daeuniverse/honk/Makefile
-
- if [[ "$FIRMWARE_VARIANT" == "snapshot" ]]; then
- grep -q "Netfilter flow offload support" feeds/luci/applications/luci-app-firewall/htdocs/luci-static/resources/view/firewall/zones.js
- ! grep -q "Flow offloading type" feeds/luci/applications/luci-app-firewall/htdocs/luci-static/resources/view/firewall/zones.js
- test ! -e files/usr/libexec/luci-firewall-status
- test ! -e files/etc/init.d/tcp-cca
- test -f package/libs/libnftnl/patches/001-libnftnl-add-fullcone-expression-support.patch
- test -f package/network/utils/nftables/patches/002-nftables-add-fullcone-expression-support.patch
- grep -q '^CONFIG_KERNEL_XDP_SOCKETS=y' .config
- required_packages=(vmlinux-btf-builtin honk honk-geodata-none luci-lib-daeuniverse luci-app-honk luci-app-passwall2 ca-bundle curl yq firewall4 ip-full kmod-inet-diag kmod-nft-socket kmod-nft-tproxy kmod-tun sing-box xray-core hysteria miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn lucky luci-app-lucky luci-i18n-lucky-zh-cn docker dockerd docker-compose luci-app-dockerman cloudflared luci-app-cloudflared ddns-scripts-cloudflare luci-app-ddns frpc luci-app-frpc zerotier nlbwmon luci-app-nlbwmon iperf3-ssl tcpdump nmap bind-host smartmontools ethtool-full kmod-sched-cake luci-theme-argon luci-app-wechatpush luci-app-wol etherwake vlmcsd qemu-ga procps-ng-watch rclone luci-app-ttyd luci-i18n-ttyd-zh-cn kmod-fuse kmod-macvlan kmod-netlink-diag)
- else
- test ! -e files/etc/uci-defaults/zz-tcp-cca
- test ! -e files/etc/init.d/tcp-cca
- grep -q '^CONFIG_PACKAGE_kmod-nft-offload=y' .config
- required_packages=(vmlinux-btf-builtin honk honk-geodata-none luci-lib-daeuniverse luci-app-honk luci-app-passwall2 ca-bundle curl yq firewall4 ip-full kmod-inet-diag kmod-nft-socket kmod-nft-tproxy kmod-tun sing-box xray-core hysteria miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn lucky luci-app-lucky luci-i18n-lucky-zh-cn docker dockerd docker-compose luci-app-dockerman cloudflared luci-app-cloudflared ddns-scripts-cloudflare luci-app-ddns frpc luci-app-frpc zerotier nlbwmon luci-app-nlbwmon iperf3-ssl tcpdump nmap bind-host smartmontools ethtool-full qosify kmod-sched-cake kmod-sched-flower kmod-ifb kmod-netlink-diag luci-theme-argon luci-app-wechatpush luci-app-wol etherwake vlmcsd qemu-ga)
- fi
- for pkg in "${required_packages[@]}"; do
- grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || { echo "ERROR: requested package not selected: ${pkg}"; exit 1; }
- done
- set +x
- make download -j8
- find dl -size -1024c -exec ls -l {} \;
- find dl -size -1024c -exec rm -f {} \;
-
- - name: Compile firmware and collect metadata
- id: compile
- shell: bash
- env:
- FIRMWARE_VARIANT: ${{ inputs.variant }}
- SOURCE_REF: ${{ inputs.source_ref }}
- working-directory: openwrt
- run: |
- set -euo pipefail
- echo "$(nproc) thread compile"
- make -j"$(nproc)" || make -j1 || make -j1 V=s
-
- version_file="$(find bin/targets -type f -name version.buildinfo -print -quit)"
- if [[ -z "$version_file" || ! -s "$version_file" ]]; then
- echo "::error::version.buildinfo is missing or empty"
- exit 1
- fi
- version_number="$(sed -n 's/^CONFIG_VERSION_NUMBER="\\(.*\\)"/\\1/p' .config | head -n1)"
- version_code="$(sed -n 's/^CONFIG_VERSION_CODE="\\(.*\\)"/\\1/p' .config | head -n1)"
- if [[ "$FIRMWARE_VARIANT" == "snapshot" ]]; then
- version_number="${version_number:-SNAPSHOT}"
- version_code="${version_code:-$(tr -d '\\r\\n' < "$version_file")}"
- release_version="snapshot-${version_code//[^A-Za-z0-9._-]/-}"
- else
- release_version="${SOURCE_REF#v}"
- version_number="${version_number:-$release_version}"
- version_code="${version_code:-$(tr -d '\\r\\n' < "$version_file")}"
- fi
- if [[ -z "$version_number" || -z "$version_code" || "$version_code" == "unknown" ]]; then
- echo "::error::Unable to determine OpenWrt version number/code"
- exit 1
- fi
- if [[ "$version_number" == "SNAPSHOT" ]]; then
- openwrt_version="$version_number $version_code"
- else
- openwrt_version="$version_number"
- fi
-
- kernel_version_file="$(find staging_dir -type f -name kernel.version -print -quit)"
- if [[ -z "$kernel_version_file" || ! -s "$kernel_version_file" ]]; then
- echo "::error::staging_dir kernel.version is missing"
- exit 1
- fi
- full_kernel_version="$(tr -d '\\r\\n' < "$kernel_version_file")"
- if [[ -z "$full_kernel_version" ]]; then
- echo "::error::staging_dir kernel.version is empty"
- exit 1
- fi
-
- luci_repo="feeds/luci"
- luci_revision="$(git -C "$luci_repo" log -1 --format='%ct %h' --abbrev=7 -- . ':(exclude)po')"
- read -r luci_timestamp luci_hash <<< "$luci_revision" || true
- if [[ -z "$luci_timestamp" || -z "$luci_hash" ]]; then
- echo "::error::Unable to determine LuCI source revision"
- exit 1
- fi
- luci_seconds="$((luci_timestamp % 86400))"
- luci_day="$(date --utc --date="@$luci_timestamp" '+%y.%j')"
- luci_version="$(printf '%s.%05d~%s' "$luci_day" "$luci_seconds" "$luci_hash")"
- luci_branch="$(git -C "$luci_repo" branch --format='%(refname:strip=3)' --remote --no-abbrev --contains 2>/dev/null | tail -n1)"
- luci_branch="${luci_branch:-$(git -C "$luci_repo" -c core.abbrev=7 branch --format='%(refname:strip=2)' --contains 2>/dev/null | tail -n1)}"
- if [[ "$luci_branch" == "master" ]]; then
- luci_variant="LuCI Master"
- else
- luci_variant="LuCI ${luci_branch:-unknown} branch"
- fi
-
- grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME || true
- if [[ -s DEVICE_NAME ]]; then
- echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> "$GITHUB_ENV"
- fi
- echo "RELEASE_VERSION=$release_version" >> "$GITHUB_ENV"
- echo "OPENWRT_VERSION=$openwrt_version" >> "$GITHUB_ENV"
- echo "FULL_KERNEL_VERSION=$full_kernel_version" >> "$GITHUB_ENV"
- echo "LUCI_VERSION=$luci_variant $luci_version" >> "$GITHUB_ENV"
- echo "Firmware release version: $release_version"
- echo "OpenWrt version: $openwrt_version"
- echo "Full kernel version: $full_kernel_version"
- echo "LuCI version: $luci_variant $luci_version"
- echo "status=success" >> "$GITHUB_OUTPUT"
+  using: composite
+  steps:
+    - name: Fix iproute2 optional libbpf configure argument
+      shell: bash
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        import re
+
+        from pathlib import Path
+
+        makefile = Path("package/network/utils/iproute2/Makefile")
+        content = makefile.read_text()
+        pattern = re.compile(
+            r'(?m)^CONFIGURE_ARGS[ \t]*\+=[ \t]*\\\n'
+            r'[ \t]*--include_dir="\$\(TOOLCHAIN_ROOT_DIR\)/usr/include"[ \t]*\\\n'
+            r'[ \t]*--libbpf_force=\$\(LIBBPF_FORCE\)[ \t]*\\\n'
+            r'[ \t]*--color=auto[ \t]*$'
+        )
+        matches = list(pattern.finditer(content))
+        if len(matches) != 1:
+            raise SystemExit(
+                f"ERROR: expected exactly one iproute2 LIBBPF_FORCE CONFIGURE_ARGS block; found {len(matches)}; refusing to patch"
+            )
+
+        replacement = (
+            'CONFIGURE_ARGS += \\\n'
+            '\t--include_dir="$(TOOLCHAIN_ROOT_DIR)/usr/include" \\\n'
+            '\t$(if $(LIBBPF_FORCE),--libbpf_force=$(LIBBPF_FORCE)) \\\n'
+            '\t--color=auto'
+        )
+        patched, count = pattern.subn(lambda _: replacement, content, count=1)
+        if count != 1:
+            raise SystemExit("ERROR: iproute2 libbpf patch replacement failed")
+        makefile.write_text(patched)
+
+        updated = makefile.read_text()
+        conditional = "$(if $(LIBBPF_FORCE),--libbpf_force=$(LIBBPF_FORCE))"
+        if updated.count(conditional) != 1:
+            raise SystemExit("ERROR: iproute2 libbpf conditional patch verification failed")
+        if "--libbpf_force=$(LIBBPF_FORCE)" in updated.replace(conditional, ""):
+            raise SystemExit("ERROR: unconditional --libbpf_force argument remains")
+        print("Applied iproute2 patch: omit --libbpf_force when LIBBPF_FORCE is empty")
+        PY
+
+    - name: Load custom feeds and DIY part 1
+      shell: bash
+      env:
+        FIRMWARE_VARIANT: ${{ inputs.variant }}
+        FEEDS_CONF: ${{ inputs.feeds_conf }}
+        DIY_P1_SH: ${{ inputs.diy_p1 }}
+      run: |
+        set -euo pipefail
+        if [[ "$FIRMWARE_VARIANT" == "snapshot" ]]; then
+          if [[ -e "$FEEDS_CONF" ]]; then
+            cat "$FEEDS_CONF" >> openwrt/feeds.conf.default
+          fi
+        else
+          test -f "$FEEDS_CONF"
+          cp "$FEEDS_CONF" openwrt/feeds.conf.default
+        fi
+        chmod +x "$DIY_P1_SH"
+        cd openwrt
+        "$GITHUB_WORKSPACE/$DIY_P1_SH"
+
+    - name: Update and install feeds
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd openwrt
+        ./scripts/feeds update -a
+        ./scripts/feeds install -a
+
+    - name: Update Sing-box and Xray to latest upstream releases
+      shell: bash
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+
+        update_release_source() {
+          local repo="$1"
+          local package="$2"
+          local makefile="feeds/packages/net/$package/Makefile"
+          local release_json tag version archive hash
+
+          test -f "$makefile" || {
+            echo "::error::Official OpenWrt package Makefile not found: $makefile"
+            exit 1
+          }
+          test -L "package/feeds/packages/$package" || {
+            echo "::error::Expected official packages feed link is missing: package/feeds/packages/$package"
+            exit 1
+          }
+          test "$(readlink -f "package/feeds/packages/$package")" = "$(readlink -f "feeds/packages/net/$package")" || {
+            echo "::error::Package $package is not resolved from the official packages feed"
+            exit 1
+          }
+
+          release_json="$(mktemp)"
+          archive="$(mktemp)"
+          curl -fsSL --retry 3 -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/$repo/releases/latest" -o "$release_json"
+          tag="$(jq -er '.tag_name | select(test("^v[0-9]"))' "$release_json")"
+          if [[ "$(jq -r '.draft' "$release_json")" != "false" || "$(jq -r '.prerelease' "$release_json")" != "false" ]]; then
+            echo "::error::GitHub latest endpoint returned a draft or prerelease for $repo"
+            exit 1
+          fi
+          version="${tag#v}"
+          curl -fsSL --retry 3 --retry-delay 2 \
+            "https://codeload.github.com/$repo/tar.gz/refs/tags/$tag" -o "$archive"
+          hash="$(sha256sum "$archive" | awk '{print $1}')"
+          test "${#hash}" -eq 64
+
+          python3 - "$makefile" "$version" "$hash" "$repo" <<'PY'
+        from pathlib import Path
+        import re
+        import sys
+
+        path = Path(sys.argv[1])
+        version, digest, repo = sys.argv[2:]
+        content = path.read_text()
+        for key, value in (("PKG_VERSION", version), ("PKG_HASH", digest)):
+            pattern = re.compile(rf"(?m)^{key}:=.*$")
+            updated, count = pattern.subn(f"{key}:={value}", content)
+            if count != 1:
+                raise SystemExit(
+                    f"ERROR: expected exactly one {key} in {path}; found {count}"
+                )
+            content = updated
+
+        expected_source = (
+            f"PKG_SOURCE_URL:=https://codeload.github.com/{repo}/tar.gz/v$(PKG_VERSION)?"
+        )
+        source_lines = [
+            line for line in content.splitlines()
+            if line.startswith("PKG_SOURCE_URL:=")
+        ]
+        if len(source_lines) != 1 or source_lines[0] != expected_source:
+            raise SystemExit(
+                f"ERROR: {path} does not use the expected codeload source for {repo}"
+            )
+
+        path.write_text(content)
+        check = path.read_text()
+        if check.count(f"PKG_VERSION:={version}") != 1 or check.count(f"PKG_HASH:={digest}") != 1:
+            raise SystemExit(f"ERROR: failed to verify updated version/hash in {path}")
+        print(f"Updated {path}: {repo} {version}, SHA256 {digest}")
+        PY
+          echo "$package upstream release: $tag ($repo)"
+          echo "$package upstream source SHA256: $hash"
+          echo "${package^^}_UPSTREAM_VERSION=$version" >> "$GITHUB_ENV"
+          rm -f "$release_json" "$archive"
+        }
+
+        update_release_source SagerNet/sing-box sing-box
+        update_release_source XTLS/Xray-core xray-core
+
+        echo "Verified Sing-box and Xray use official OpenWrt package definitions with latest stable upstream release sources."
+
+    - name: Allow locked Cargo downloads for shadowsocks-rust
+      if: inputs.variant == 'snapshot'
+      shell: bash
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        makefile="feeds/passwall_packages/shadowsocks-rust/Makefile"
+        test -f "$makefile"
+        python3 - "$makefile" <<'PY'
+        from pathlib import Path
+        import sys
+
+        path = Path(sys.argv[1])
+        content = path.read_text()
+        include = "include $(RUST_MK_DIR)/rust-package.mk"
+        assignment = "CARGO_PKG_ARGS:=--locked"
+        if content.count(include) != 1:
+            raise SystemExit(
+                f"ERROR: expected exactly one rust-package.mk include in {path}; "
+                f"found {content.count(include)}"
+            )
+        if "PKG_VERSION:=1.25.0" not in content:
+            raise SystemExit("ERROR: unexpected shadowsocks-rust package version; refusing to patch")
+        old_depends = "DEPENDS:=$$(RUST_ARCH_DEPENDS)"
+        new_depends = "DEPENDS:=$$(RUST_PKG_DEPENDS)"
+        if content.count(old_depends) != 1:
+            raise SystemExit(
+                f"ERROR: expected exactly one legacy Rust dependency declaration; "
+                f"found {content.count(old_depends)}"
+            )
+        if assignment in content:
+            raise SystemExit("ERROR: shadowsocks-rust Cargo argument override already exists")
+        content = content.replace(
+            include,
+            include
+            + "\n\n# This feed does not ship a Cargo vendor tree; fetch Cargo.lock-pinned crates online.\n"
+            + assignment,
+            1,
+        )
+        content = content.replace(old_depends, new_depends, 1)
+        path.write_text(content)
+        updated = path.read_text()
+        if updated.count(assignment) != 1 or updated.count(new_depends) != 1:
+            raise SystemExit("ERROR: failed to apply shadowsocks-rust Cargo/dependency fixes")
+        print("Patched shadowsocks-rust: online locked Cargo fetch and correct Rust runtime dependency.")
+        PY
+        grep -n -E -A2 -B2 'CARGO_PKG_ARGS:=--locked|RUST_PKG_DEPENDS' "$makefile"
+
+    - name: Fetch Honk source and read its Rust toolchains
+      shell: bash
+      working-directory: openwrt
+      env:
+        FIRMWARE_VARIANT: ${{ inputs.variant }}
+      run: |
+        set -euo pipefail
+        HONK_SRC_DIR="feeds/daeuniverse/honk/src"
+        if [[ ! -d "$HONK_SRC_DIR/.git" ]]; then
+          # Both snapshot and 25.12 track the latest commit on Honk's upstream default branch.
+          git clone --depth 1 https://github.com/daeuniverse/honk.git "$HONK_SRC_DIR"
+        fi
+        echo "Honk source commit: $(git -C "$HONK_SRC_DIR" rev-parse HEAD)"
+        echo "Honk source description: $(git -C "$HONK_SRC_DIR" describe --tags --always 2>/dev/null || git -C "$HONK_SRC_DIR" rev-parse --short HEAD)"
+        test -f "$HONK_SRC_DIR/rust-toolchain.toml"
+        test -f "$HONK_SRC_DIR/crates/honk-ebpf/rust-toolchain.toml"
+        python3 - "$HONK_SRC_DIR" <<'PY'
+        import pathlib
+        import re
+        import sys
+
+        root = pathlib.Path(sys.argv[1])
+        for name, rel in (
+            ("stable", "rust-toolchain.toml"),
+            ("ebpf", "crates/honk-ebpf/rust-toolchain.toml"),
+        ):
+            text = (root / rel).read_text()
+            channel_match = re.search(r"""(?m)^\s*channel\s*=\s*["']([^"']+)["']""", text)
+            if not channel_match:
+                raise SystemExit(f"ERROR: missing toolchain.channel in {rel}")
+            components_match = re.search(r"""(?ms)^\s*components\s*=\s*\[(.*?)\]""", text)
+            components = re.findall(r"""["']([^"']+)["']""", components_match.group(1)) if components_match else []
+            print(f"HONK_{name.upper()}_TOOLCHAIN={channel_match.group(1)}")
+            print(f"HONK_{name.upper()}_COMPONENTS={' '.join(components)}")
+        PY
+    - name: Apply Honk WebSocket Host/SNI fallback
+      shell: bash
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        source_file="feeds/daeuniverse/honk/src/crates/honk-outbound/src/proxy/transport.rs"
+        patch_file="$GITHUB_WORKSPACE/patches/honk/0001-use-tls-server-name-for-websocket-host.patch"
+        test -f "$source_file"
+        test -f "$patch_file"
+
+        python3 - "$source_file" <<'PY'
+        from pathlib import Path
+        import sys
+
+        path = Path(sys.argv[1])
+        content = path.read_text()
+        fallback = '.unwrap_or_else(|| bracket_ipv6_host(&node.tls_server_name()).into_owned());'
+        legacy = '.map_or(host, bracket_ipv6_host);'
+        if fallback in content:
+            print("Honk upstream already contains the WebSocket Host/SNI fallback; no patch needed.")
+        elif content.count(legacy) == 1:
+            print("Honk source matches the expected pre-fix implementation; patch will be applied.")
+        else:
+            raise SystemExit(
+                "ERROR: Honk WebSocket Host implementation is neither the known unfixed "
+                "version nor the expected fixed version; refusing to patch."
+            )
+        PY
+
+        if ! grep -Fq '.unwrap_or_else(|| bracket_ipv6_host(&node.tls_server_name()).into_owned());' "$source_file"; then
+          git -C feeds/daeuniverse/honk/src apply --check "$patch_file"
+          git -C feeds/daeuniverse/honk/src apply "$patch_file"
+        fi
+
+        grep -Fq '.filter(|name| !name.is_empty())' "$source_file"
+        grep -Fq '.map(|name| bracket_ipv6_host(name).into_owned())' "$source_file"
+        grep -Fq '.unwrap_or_else(|| bracket_ipv6_host(&node.tls_server_name()).into_owned());' "$source_file"
+        echo "Verified Honk WebSocket Host behavior: explicit ws_host takes priority; otherwise TLS SNI is used."
+    - name: Configure Honk geodata asset directory
+      shell: bash
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        from pathlib import Path
+
+        init = Path("feeds/daeuniverse/honk/files/honk.init")
+        makefile = Path("feeds/daeuniverse/honk/Makefile")
+        env_line = "    procd_append_param env DAE_LOCATION_ASSET=/usr/share/geodata"
+
+        if not init.is_file() or not makefile.is_file():
+            raise SystemExit("ERROR: Honk init script or package Makefile is missing")
+
+        # Put the asset directory in the packaged init script for fresh firmware.
+        init_text = init.read_text()
+        import re
+
+        close_matches = list(re.finditer(r"(?m)^([ \t]*)procd_close_instance[ \t]*$", init_text))
+        if len(close_matches) != 1:
+            raise SystemExit(
+                "ERROR: expected exactly one procd_close_instance line in Honk init script; "
+                f"found {len(close_matches)}"
+            )
+        if env_line.strip() not in init_text:
+            match = close_matches[0]
+            indented_env_line = match.group(1) + env_line.strip()
+            init_text = (
+                init_text[:match.start()]
+                + indented_env_line + "\n"
+                + init_text[match.start():]
+            )
+        init.write_text(init_text)
+        if init.read_text().count(env_line.strip()) != 1:
+            raise SystemExit("ERROR: failed to configure DAE_LOCATION_ASSET in Honk init script")
+
+        # Re-apply the setting after a future APK install/upgrade, which may
+        # replace /etc/init.d/honk with the upstream version.
+        make_text = makefile.read_text()
+        postinst_start = "define Package/honk/postinst\n"
+        postinst_end = "\nendef"
+        if make_text.count(postinst_start) != 1:
+            raise SystemExit("ERROR: expected exactly one Honk postinst block")
+        block_start = make_text.index(postinst_start)
+        block_end = make_text.index(postinst_end, block_start)
+        postinst = make_text[block_start:block_end]
+
+        # Make requires $$ here so the generated shell script receives a literal $.
+        guard = '[ -z "$${IPKG_INSTROOT}" ] || exit 0'
+        if postinst.count(guard) != 1:
+            raise SystemExit(
+                "ERROR: expected exactly one Make-escaped IPKG_INSTROOT guard "
+                "inside Honk postinst; "
+                f"found {postinst.count(guard)}"
+            )
+
+        marker = "Keep the custom geodata asset directory across Honk package upgrades."
+        upgrade_patch = "\n".join([
+            "# Keep the custom geodata asset directory across Honk package upgrades.",
+            "if [ -f /etc/init.d/honk ] && ! grep -Fq 'procd_append_param env DAE_LOCATION_ASSET=/usr/share/geodata' /etc/init.d/honk; then",
+            "    sed -i '/^[[:space:]]*procd_close_instance[[:space:]]*/i\\    procd_append_param env DAE_LOCATION_ASSET=/usr/share/geodata' /etc/init.d/honk",
+            "fi",
+        ])
+        marker_count = postinst.count(marker)
+        if marker_count > 1:
+            raise SystemExit("ERROR: duplicate Honk geodata postinst patch marker")
+        if marker_count == 0:
+            patched_postinst = postinst.replace(
+                guard, guard + "\n" + upgrade_patch, 1
+            )
+            make_text = (
+                make_text[:block_start]
+                + patched_postinst
+                + make_text[block_end:]
+            )
+        makefile.write_text(make_text)
+
+        verified_init = init.read_text()
+        verified_make = makefile.read_text()
+        if verified_init.count(env_line.strip()) != 1:
+            raise SystemExit("ERROR: Honk init script verification failed")
+        if verified_make.count("Keep the custom geodata asset directory across Honk package upgrades.") != 1:
+            raise SystemExit("ERROR: Honk postinst upgrade-persistence verification failed")
+        if "sed -i" not in verified_make or "DAE_LOCATION_ASSET=/usr/share/geodata" not in verified_make:
+            raise SystemExit("ERROR: Honk postinst does not restore the asset environment variable")
+        print("Configured Honk DAE_LOCATION_ASSET=/usr/share/geodata in the packaged init script and APK postinst.")
+        PY
+    - name: Add latest Argon theme package
+      shell: bash
+      run: |
+        set -euo pipefail
+        git clone --depth 1 https://github.com/jerrykuku/luci-theme-argon.git /tmp/luci-theme-argon
+        ARGON_COMMIT="$(git -C /tmp/luci-theme-argon rev-parse HEAD)"
+        echo "Argon upstream commit: $ARGON_COMMIT"
+        mkdir -p openwrt/package/luci-theme-argon
+        git -C /tmp/luci-theme-argon archive HEAD | tar -x -C openwrt/package/luci-theme-argon
+        test -f openwrt/package/luci-theme-argon/Makefile
+
+    - name: Exclude unused WeeChat LuCI package
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd openwrt
+        ./scripts/feeds uninstall luci-app-weechat
+        if find package/feeds -name 'luci-app-weechat' -print -quit | grep -q .; then
+          echo "ERROR: luci-app-weechat is still installed in package feeds"
+          exit 1
+        fi
+
+    - name: Add latest WeChat Push package
+      shell: bash
+      run: |
+        set -euo pipefail
+        git clone --depth 1 https://github.com/tty228/luci-app-wechatpush.git /tmp/luci-app-wechatpush
+        WECHATPUSH_COMMIT="$(git -C /tmp/luci-app-wechatpush rev-parse HEAD)"
+        echo "WeChat Push upstream commit: $WECHATPUSH_COMMIT"
+        mkdir -p openwrt/package/luci-app-wechatpush
+        git -C /tmp/luci-app-wechatpush archive HEAD | tar -x -C openwrt/package/luci-app-wechatpush
+        test -f openwrt/package/luci-app-wechatpush/Makefile
+        test -f openwrt/package/luci-app-wechatpush/po/zh_Hans/wechatpush.po
+
+    - name: Load shared configuration and run DIY part 2
+      shell: bash
+      env:
+        FEEDS_CONF: ${{ inputs.feeds_conf }}
+        DIY_P2_SH: ${{ inputs.diy_p2 }}
+        FILES_COMMON_DIR: ${{ inputs.files_common_dir }}
+        FILES_VERSION_DIR: ${{ inputs.files_version_dir }}
+        PACKAGE_COMMON_DIR: ${{ inputs.package_common_dir }}
+        PACKAGE_VERSION_DIR: package/${{ inputs.variant }}
+        CONFIG_FILE: config/.config
+        FIRMWARE_VARIANT: ${{ inputs.variant }}
+      run: |
+        set -euo pipefail
+        bash "$GITHUB_WORKSPACE/scripts/common/prepare-build.sh"
+
+        # The QoSify LuCI application is backported into package/luci-app-qosify
+        # for 25.12; retain the application and generated Chinese translation.
+        if [[ "$FIRMWARE_VARIANT" == "25.12" ]]; then
+          test -f openwrt/package/luci-app-qosify/Makefile
+          test -f openwrt/package/luci-app-qosify/po/zh_Hans/qosify.po
+          grep -Fxq 'CONFIG_PACKAGE_luci-app-qosify=y' openwrt/.config
+          grep -Fxq 'CONFIG_PACKAGE_luci-i18n-qosify-zh-cn=y' openwrt/.config
+          echo "25.12 QoSify LuCI backport and Chinese translation are enabled."
+        fi
+
+        chmod +x "$DIY_P2_SH"
+        cd openwrt
+
+        # Keep externally hosted custom feeds out of the generated official OpenWrt repository list.
+        python3 - <<'PY'
+        from pathlib import Path
+
+        feeds = Path("include/feeds.mk")
+        content = feeds.read_text()
+        start = content.index("define FeedSourcesAppendAPK")
+        end = content.index("endef", start)
+        apk_block = content[start:end]
+        old = '$(if $(CONFIG_FEED_$(feed)),' + ' ' + chr(92)
+        new = '$(if $(and $(CONFIG_FEED_$(feed)),$(if $(filter passwall2 passwall_packages passwall_luci lucky daeuniverse,$(feed)),,y)),' + ' ' + chr(92)
+        if apk_block.count(old) != 1:
+            raise SystemExit("ERROR: expected exactly one feed condition in FeedSourcesAppendAPK")
+        apk_block = apk_block.replace(old, new, 1)
+        feeds.write_text(content[:start] + apk_block + content[end:])
+        PY
+        grep -Fq '$(filter passwall2 passwall_packages passwall_luci lucky daeuniverse,$(feed))' <(sed -n '/define FeedSourcesAppendAPK/,/endef/p' include/feeds.mk)
+        ! sed -n '/define FeedSourcesAppendOPKG/,/endef/p' include/feeds.mk | grep -Fq '$(filter passwall'
+        "$GITHUB_WORKSPACE/$DIY_P2_SH"
+
+
+    - name: Export Honk Rust toolchain versions
+      id: honk_toolchains
+      shell: bash
+      working-directory: openwrt/feeds/daeuniverse/honk/src
+      run: |
+        set -euo pipefail
+        python3 - <<'PY' >> "$GITHUB_OUTPUT"
+        import pathlib
+        import re
+
+        configs = {
+            "stable": pathlib.Path("rust-toolchain.toml"),
+            "nightly": pathlib.Path("crates/honk-ebpf/rust-toolchain.toml"),
+        }
+        for key, path in configs.items():
+            text = path.read_text()
+            match = re.search(r'''(?m)^\s*channel\s*=\s*["']([^"']+)["']''', text)
+            if not match:
+                raise SystemExit(f"ERROR: missing channel in {path}")
+            print(f"{key}={match.group(1)}")
+        PY
+        echo "Honk toolchain versions exported for the following installer steps"
+
+    # Reuse the installer from the last known successful build; only versions are read from Honk.
+    - name: Install Honk Rust stable toolchain
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: ${{ steps.honk_toolchains.outputs.stable }}
+        target: x86_64-unknown-linux-musl
+
+    - name: Install Honk Rust nightly toolchain
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: ${{ steps.honk_toolchains.outputs.nightly }}
+        components: rust-src, llvm-tools
+
+    - name: Explicitly install and verify Honk musl target
+      shell: bash
+      env:
+        HONK_STABLE_TOOLCHAIN: ${{ steps.honk_toolchains.outputs.stable }}
+      run: |
+        set -euo pipefail
+        echo "Installing x86_64-unknown-linux-musl for Honk stable toolchain: $HONK_STABLE_TOOLCHAIN"
+        rustup toolchain list
+        rustup target add --toolchain "$HONK_STABLE_TOOLCHAIN" x86_64-unknown-linux-musl
+        sysroot="$(rustup run "$HONK_STABLE_TOOLCHAIN" rustc --print sysroot)"
+        target_libdir="$(rustup run "$HONK_STABLE_TOOLCHAIN" rustc --print target-libdir --target x86_64-unknown-linux-musl)"
+        echo "Pinned stable sysroot: $sysroot"
+        echo "Pinned musl target libdir: $target_libdir"
+        test -d "$target_libdir"
+        compgen -G "$target_libdir/libcore-*.rlib" >/dev/null || {
+          echo "::error::libcore for x86_64-unknown-linux-musl is missing from $target_libdir"
+          exit 1
+        }
+        ls -lh "$target_libdir"/libcore-*.rlib
+
+    - name: Install Honk build dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update
+        sudo apt-get install -y clang llvm libbpf-dev pkg-config cmake libclang-dev zstd \
+          build-essential bzip2 perl python3 rsync unzip git ca-certificates file
+
+    - name: Install pinned Honk bpf-linker
+      shell: bash
+      run: |
+        set -euo pipefail
+        BPF_LINKER_VERSION="0.11.0"
+        BPF_LINKER_SHA256="10f62ba9ab7e544d538370552660efcb4f1a19153d5752bbf0f6b51f3bada450"
+        archive="$RUNNER_TEMP/bpf-linker.tar.zst"
+        curl -fsSL --retry 3 -o "$archive" "https://github.com/aya-rs/bpf-linker/releases/download/v$BPF_LINKER_VERSION/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
+        echo "$BPF_LINKER_SHA256  $archive" | sha256sum -c -
+        zstd -dc "$archive" | tar -xf - -C "$HOME/.cargo/bin"
+        "$HOME/.cargo/bin/bpf-linker" --version
+        echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+    - name: Add diagnostics and pin Cargo/Rustc in Honk build script
+      shell: bash
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        from pathlib import Path
+
+        path = Path("feeds/daeuniverse/honk/build.sh")
+        content = path.read_text()
+        needle = """esac
+
+        # OpenWrt's build system exports flags for autotools style packages; the Rust
+        # crates and CMake derive their own flags from the compiler wrappers below
+        unset CFLAGS CPPFLAGS CXXFLAGS LDFLAGS RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+        """
+        replacement = """esac
+
+        # Resolve the Rust tools from the toolchain file copied into PKG_BUILD_DIR.
+        # Use rustup proxy binaries so the root stable pin and the eBPF
+        # crate's separate nightly pin are both honored by their working directories.
+        PATH="$HOME/.cargo/bin:$PATH"
+        export PATH
+        if ! command -v rustup >/dev/null 2>&1; then
+          echo "honk: rustup is not available on PATH" >&2
+          exit 1
+        fi
+        echo "honk: active Rust toolchain: $(rustup show active-toolchain)"
+        # Keep the rustup proxy binaries, not concrete toolchain binaries:
+        # the eBPF build changes into its own directory and must resolve its
+        # separately pinned nightly toolchain through rust-toolchain.toml.
+        CARGO="$HOME/.cargo/bin/cargo"
+        RUSTC="$HOME/.cargo/bin/rustc"
+        test -x "$CARGO"
+        test -x "$RUSTC"
+        export CARGO RUSTC
+        echo "honk: Cargo rustup proxy: $CARGO"
+        echo "honk: Rustc rustup proxy: $RUSTC"
+        echo "honk: resolved Cargo: $(rustup which cargo)"
+        echo "honk: resolved Rustc: $(rustup which rustc)"
+        "$CARGO" -Vv
+        "$RUSTC" -vV
+        rust_sysroot="$("$RUSTC" --print sysroot)"
+        target_libdir="$("$RUSTC" --print target-libdir --target "$target")"
+        echo "honk: Rust sysroot: $rust_sysroot"
+        echo "honk: target library directory: $target_libdir"
+        set -- "$target_libdir"/libcore-*.rlib
+        if [ ! -f "$1" ]; then
+          echo "honk: libcore for $target is missing from $target_libdir" >&2
+          exit 1
+        fi
+        ls -lh "$target_libdir"/libcore-*.rlib
+
+        # OpenWrt's build system exports flags for autotools style packages; the Rust
+        # crates and CMake derive their own flags from the compiler wrappers below
+        unset CFLAGS CPPFLAGS CXXFLAGS LDFLAGS RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+        """
+        if content.count(needle) != 1:
+            raise SystemExit(
+                f"ERROR: expected exactly one Honk build.sh insertion point; found {content.count(needle)}"
+            )
+        content = content.replace(needle, replacement, 1)
+        cargo_command = '  cargo build --release -p honk-core --features ebpf,native-ui --target "${target}"'
+        if content.count(cargo_command) != 1:
+            raise SystemExit(
+                f"ERROR: expected exactly one Honk cargo build command; found {content.count(cargo_command)}"
+            )
+        content = content.replace(
+            cargo_command,
+            '  "$CARGO" build --release -p honk-core --features ebpf,native-ui --target "${target}"',
+            1,
+        )
+        path.write_text(content)
+        print("Patched Honk build.sh with rustup-proxy diagnostics and pinned Cargo invocation.")
+        PY
+        grep -n -A24 -B4 'Resolve the Rust tools' feeds/daeuniverse/honk/build.sh
+
+    - name: Add latest Loyalsoldier geo data
+      shell: bash
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        GEODATA_DIR="files/usr/share/geodata"
+        BASE_URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download"
+        mkdir -p "$GEODATA_DIR"
+        for name in geoip geosite; do
+          curl --fail --location --retry 3 --retry-delay 2 "$BASE_URL/$name.dat" -o "$GEODATA_DIR/$name.dat"
+          curl --fail --location --retry 3 --retry-delay 2 "$BASE_URL/$name.dat.sha256sum" -o "/tmp/$name.dat.sha256sum"
+          (cd "$GEODATA_DIR" && sha256sum -c "/tmp/$name.dat.sha256sum")
+          chmod 0644 "$GEODATA_DIR/$name.dat"
+          test -s "$GEODATA_DIR/$name.dat"
+          echo "Added $name.dat ($(du -h "$GEODATA_DIR/$name.dat" | cut -f1))"
+        done
+        ls -lh "$GEODATA_DIR"
+
+    - name: Install Daeuniverse APK repository key
+      shell: bash
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        key_dir="files/etc/apk/keys"
+        key_file="$key_dir/daeuniverse.pem"
+        mkdir -p "$key_dir"
+        curl -fsSL --retry 3 --retry-delay 2 \
+          https://openwrt.daeuniverse.org/public-key.pem \
+          -o "$key_file"
+        test -s "$key_file"
+        openssl pkey -pubin -in "$key_file" -noout
+        chmod 0644 "$key_file"
+        echo "Installed and validated the Daeuniverse APK repository public key."
+
+    - name: Validate configuration and download packages
+      shell: bash
+      env:
+        FIRMWARE_VARIANT: ${{ inputs.variant }}
+        FILES_VERSION_DIR: ${{ inputs.files_version_dir }}
+        PACKAGE_COMMON_DIR: ${{ inputs.package_common_dir }}
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        set -x
+        case "$FIRMWARE_VARIANT" in
+          snapshot)
+            passwall_feed_base='https://sourceforge.net/projects/openwrt-passwall-build/files/snapshots/packages/x86_64'
+            expected_overlay="files/snapshot/etc/apk/repositories.d/passwall.list"
+            daeuniverse_overlay="files/snapshot/etc/apk/repositories.d/daeuniverse.list"
+            ;;
+          25.12)
+            passwall_feed_base='https://sourceforge.net/projects/openwrt-passwall-build/files/releases/packages-25.12/x86_64'
+            expected_overlay="files/25.12/etc/apk/repositories.d/passwall.list"
+            daeuniverse_overlay="files/25.12/etc/apk/repositories.d/daeuniverse.list"
+            ;;
+          *)
+            echo "ERROR: unsupported firmware variant: $FIRMWARE_VARIANT" >&2
+            exit 1
+            ;;
+        esac
+        test "$FILES_VERSION_DIR/etc/apk/repositories.d/passwall.list" = "$expected_overlay"
+        test -f "$GITHUB_WORKSPACE/$expected_overlay"
+        test -f "$GITHUB_WORKSPACE/$daeuniverse_overlay"
+        test -f files/etc/apk/keys/daeuniverse.pem
+        openssl pkey -pubin -in files/etc/apk/keys/daeuniverse.pem -noout
+        grep -Fxq '@daeuniverse https://openwrt.daeuniverse.org/25.12/packages/x86_64/packages.adb' "$GITHUB_WORKSPACE/$daeuniverse_overlay"
+        grep -Fxq '@daeuniverse https://openwrt.daeuniverse.org/25.12/packages/x86_64/packages.adb' files/etc/apk/repositories.d/daeuniverse.list
+        test -f files/etc/apk/repositories.d/passwall.list
+        cmp -s "$GITHUB_WORKSPACE/$expected_overlay" files/etc/apk/repositories.d/passwall.list
+        for feed in passwall2 passwall_packages passwall_luci; do
+          grep -Fxq "${passwall_feed_base}/${feed}/packages.adb" "$GITHUB_WORKSPACE/$expected_overlay"
+          grep -Fxq "${passwall_feed_base}/${feed}/packages.adb" files/etc/apk/repositories.d/passwall.list
+        done
+        test "$(grep -c '^https://sourceforge.net/projects/openwrt-passwall-build/' "$GITHUB_WORKSPACE/$expected_overlay")" -eq 3
+        test "$(grep -c '^https://sourceforge.net/projects/openwrt-passwall-build/' files/etc/apk/repositories.d/passwall.list)" -eq 3
+        test -f files/etc/apk/keys/openwrt-passwall-build.pem
+        make defconfig
+
+        # Preserve required kernel tracing, BPF/BTF and XDP capabilities.
+        required_kernel_options=(
+          CONFIG_KERNEL_FTRACE
+          CONFIG_KERNEL_BPF_EVENTS
+          CONFIG_KERNEL_FUNCTION_TRACER
+          CONFIG_KERNEL_DYNAMIC_FTRACE
+          CONFIG_KERNEL_DEBUG_INFO
+          CONFIG_KERNEL_DEBUG_INFO_BTF
+          CONFIG_KERNEL_XDP_SOCKETS
+        )
+        for option in "${required_kernel_options[@]}"; do
+          if ! grep -qx "${option}=y" .config; then
+            echo "ERROR: required kernel option is missing or disabled: ${option}=y" >&2
+            exit 1
+          fi
+          echo "Verified required kernel option: ${option}=y"
+        done
+
+        grep -q '^CONFIG_PACKAGE_apk-openssl=y' .config
+        ! grep -q '^CONFIG_PACKAGE_apk-mbedtls=y' .config
+        grep -q '^CONFIG_PACKAGE_luci-nginx=y' .config
+        ! grep -q '^CONFIG_PACKAGE_luci=y' .config
+        ! grep -q '^CONFIG_PACKAGE_luci-ssl=y' .config
+        grep -q '^CONFIG_PACKAGE_nginx-full=y' .config
+        ! grep -q '^CONFIG_PACKAGE_nginx-ssl=y' .config
+        grep -q '^CONFIG_PACKAGE_nginx-mod-luci=y' .config
+        grep -q '^CONFIG_PACKAGE_nginx-mod-ubus=y' .config
+        grep -q '^CONFIG_PACKAGE_uwsgi-luci-support=y' .config
+        ! grep -q '^CONFIG_PACKAGE_uhttpd[^=]*=y' .config
+        test -f package/vlmcsd/Makefile
+        grep -q '^CONFIG_PACKAGE_vlmcsd=y' .config
+        grep -q '^CONFIG_PACKAGE_luci-app-wechatpush=y' .config
+        grep -q '^CONFIG_PACKAGE_luci-app-wechatpush_Local_Disk_Information_Detection=y' .config
+        grep -q '^CONFIG_PACKAGE_luci-app-wechatpush_Host_Information_Detection=y' .config
+        ! grep -q '^CONFIG_PACKAGE_luci-app-wechatpush_Enable_Traffic_Monitoring=y' .config
+        grep -q '^CONFIG_PACKAGE_luci-i18n-wechatpush-zh-cn=y' .config
+        ! grep -q '^CONFIG_PACKAGE_luci-app-vlmcsd=y' .config
+        ! grep -q '^CONFIG_PACKAGE_luci-i18n-vlmcsd-zh-cn=y' .config
+        grep -q '^CONFIG_TARGET_x86_64=y' .config
+        grep -q '^CONFIG_TARGET_ROOTFS_EXT4FS=y' .config
+        grep -q '^CONFIG_GRUB_IMAGES=y' .config
+        grep -q '^CONFIG_GRUB_EFI_IMAGES=y' .config
+        ! grep -q '^CONFIG_PACKAGE_luci-app-turboacc=y' .config
+        ! grep -q '^CONFIG_PACKAGE_TURBOACC_' .config
+        test ! -d package/turboacc
+        test -f files/etc/uci-defaults/zz-sonic-fullcone
+        test -f package/network/config/firewall4/patches/001-sonic-fullcone.patch
+        test -f feeds/luci/applications/luci-app-firewall/patches/001-add-fullcone-options.patch
+        find target/linux/generic/hack-* -maxdepth 1 -name '984-add-sonic-fullcone-support.patch' -print -quit | grep -q .
+        grep -q '^CONFIG_PACKAGE_kmod-tcp-bbr=y' .config
+        grep -q '^CONFIG_PACKAGE_qosify=y' .config
+        grep -q '^CONFIG_PACKAGE_kmod-sched-cake=y' .config
+        grep -q '^CONFIG_PACKAGE_kmod-sched-flower=y' .config
+        grep -q '^CONFIG_PACKAGE_kmod-ifb=y' .config
+        if [[ "$FIRMWARE_VARIANT" == "25.12" ]]; then
+          ! grep -q '^CONFIG_PACKAGE_luci-app-qosify=y' .config
+          ! grep -q '^CONFIG_PACKAGE_luci-i18n-qosify-zh-cn=y' .config
+        fi
+        grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config
+        grep -q '^CONFIG_KERNEL_BPF_EVENTS=y' .config
+        grep -q '^CONFIG_KERNEL_XDP_SOCKETS=y' .config
+        grep -q '^CONFIG_PACKAGE_vmlinux-btf-builtin=y' .config
+        grep -q '^CONFIG_PACKAGE_honk=y' .config
+        grep -q '^CONFIG_PACKAGE_honk-geodata-none=y' .config
+        grep -q '^CONFIG_PACKAGE_luci-lib-daeuniverse=y' .config
+        grep -q '^CONFIG_PACKAGE_luci-app-honk=y' .config
+        grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config
+
+        # Honk's package Makefile expects its upstream source tree at honk/src.
+        # Both firmware variants follow Honk's upstream default branch.
+        HONK_SRC_DIR="feeds/daeuniverse/honk/src"
+        if [[ ! -d "$HONK_SRC_DIR/.git" ]]; then
+          # Both snapshot and 25.12 track the latest commit on Honk's upstream default branch.
+          git clone --depth 1 https://github.com/daeuniverse/honk.git "$HONK_SRC_DIR"
+        fi
+        test -f "$HONK_SRC_DIR/Cargo.toml"
+        test -f "$HONK_SRC_DIR/ci/fetch-doona.sh"
+        grep -Eq '^[[:space:]]*PROVIDES:=@vmlinux-btf' feeds/daeuniverse/vmlinux-btf-builtin/Makefile
+        grep -Eq '^[[:space:]]*DEPENDS:=' feeds/daeuniverse/honk/Makefile
+        grep -q '+vmlinux-btf' feeds/daeuniverse/honk/Makefile
+
+        if [[ "$FIRMWARE_VARIANT" == "snapshot" ]]; then
+          grep -q "Netfilter flow offload support" feeds/luci/applications/luci-app-firewall/htdocs/luci-static/resources/view/firewall/zones.js
+          ! grep -q "Flow offloading type" feeds/luci/applications/luci-app-firewall/htdocs/luci-static/resources/view/firewall/zones.js
+          test ! -e files/usr/libexec/luci-firewall-status
+          test ! -e files/etc/init.d/tcp-cca
+          test -f package/libs/libnftnl/patches/001-libnftnl-add-fullcone-expression-support.patch
+          test -f package/network/utils/nftables/patches/002-nftables-add-fullcone-expression-support.patch
+          grep -q '^CONFIG_KERNEL_XDP_SOCKETS=y' .config
+          required_packages=(vmlinux-btf-builtin honk honk-geodata-none luci-lib-daeuniverse luci-app-honk luci-app-passwall2 ca-bundle curl yq firewall4 ip-full kmod-inet-diag kmod-nft-socket kmod-nft-tproxy kmod-tun sing-box xray-core hysteria miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn lucky luci-app-lucky luci-i18n-lucky-zh-cn docker dockerd docker-compose luci-app-dockerman cloudflared luci-app-cloudflared ddns-scripts-cloudflare luci-app-ddns frpc luci-app-frpc zerotier  nlbwmon luci-app-nlbwmon iperf3-ssl tcpdump nmap bind-host smartmontools ethtool-full kmod-sched-cake luci-theme-argon luci-app-wechatpush luci-app-wol etherwake vlmcsd qemu-ga procps-ng-watch rclone luci-app-ttyd luci-i18n-ttyd-zh-cn kmod-fuse kmod-macvlan kmod-netlink-diag)
+        else
+          test ! -e files/etc/uci-defaults/zz-tcp-cca
+          test ! -e files/etc/init.d/tcp-cca
+          grep -q '^CONFIG_PACKAGE_kmod-nft-offload=y' .config
+          required_packages=(vmlinux-btf-builtin honk honk-geodata-none luci-lib-daeuniverse luci-app-honk luci-app-passwall2 ca-bundle curl yq firewall4 ip-full kmod-inet-diag kmod-nft-socket kmod-nft-tproxy kmod-tun sing-box xray-core hysteria miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn lucky luci-app-lucky luci-i18n-lucky-zh-cn docker dockerd docker-compose luci-app-dockerman cloudflared luci-app-cloudflared ddns-scripts-cloudflare luci-app-ddns frpc luci-app-frpc zerotier  nlbwmon luci-app-nlbwmon iperf3-ssl tcpdump nmap bind-host smartmontools ethtool-full qosify kmod-sched-cake kmod-sched-flower kmod-ifb kmod-netlink-diag luci-theme-argon luci-app-wechatpush luci-app-wol etherwake vlmcsd qemu-ga)
+        fi
+        for pkg in "${required_packages[@]}"; do
+          grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || { echo "ERROR: requested package not selected: ${pkg}"; exit 1; }
+        done
+        set +x
+        make download -j8
+        find dl -size -1024c -exec ls -l {} \;
+        find dl -size -1024c -exec rm -f {} \;
+
+    - name: Compile firmware and collect metadata
+      id: compile
+      shell: bash
+      env:
+        FIRMWARE_VARIANT: ${{ inputs.variant }}
+        SOURCE_REF: ${{ inputs.source_ref }}
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        echo "$(nproc) thread compile"
+        make -j"$(nproc)" || make -j1 || make -j1 V=s
+
+        version_file="$(find bin/targets -type f -name version.buildinfo -print -quit)"
+        if [[ -z "$version_file" || ! -s "$version_file" ]]; then
+          echo "::error::version.buildinfo is missing or empty"
+          exit 1
+        fi
+        version_number="$(sed -n 's/^CONFIG_VERSION_NUMBER="\\(.*\\)"/\\1/p' .config | head -n1)"
+        version_code="$(sed -n 's/^CONFIG_VERSION_CODE="\\(.*\\)"/\\1/p' .config | head -n1)"
+        if [[ "$FIRMWARE_VARIANT" == "snapshot" ]]; then
+          version_number="${version_number:-SNAPSHOT}"
+          version_code="${version_code:-$(tr -d '\\r\\n' < "$version_file")}"
+          release_version="snapshot-${version_code//[^A-Za-z0-9._-]/-}"
+        else
+          release_version="${SOURCE_REF#v}"
+          version_number="${version_number:-$release_version}"
+          version_code="${version_code:-$(tr -d '\\r\\n' < "$version_file")}"
+        fi
+        if [[ -z "$version_number" || -z "$version_code" || "$version_code" == "unknown" ]]; then
+          echo "::error::Unable to determine OpenWrt version number/code"
+          exit 1
+        fi
+        if [[ "$version_number" == "SNAPSHOT" ]]; then
+          openwrt_version="$version_number $version_code"
+        else
+          openwrt_version="$version_number"
+        fi
+
+        kernel_version_file="$(find staging_dir -type f -name kernel.version -print -quit)"
+        if [[ -z "$kernel_version_file" || ! -s "$kernel_version_file" ]]; then
+          echo "::error::staging_dir kernel.version is missing"
+          exit 1
+        fi
+        full_kernel_version="$(tr -d '\\r\\n' < "$kernel_version_file")"
+        if [[ -z "$full_kernel_version" ]]; then
+          echo "::error::staging_dir kernel.version is empty"
+          exit 1
+        fi
+
+        luci_repo="feeds/luci"
+        luci_revision="$(git -C "$luci_repo" log -1 --format='%ct %h' --abbrev=7 -- . ':(exclude)po')"
+        read -r luci_timestamp luci_hash <<< "$luci_revision" || true
+        if [[ -z "$luci_timestamp" || -z "$luci_hash" ]]; then
+          echo "::error::Unable to determine LuCI source revision"
+          exit 1
+        fi
+        luci_seconds="$((luci_timestamp % 86400))"
+        luci_day="$(date --utc --date="@$luci_timestamp" '+%y.%j')"
+        luci_version="$(printf '%s.%05d~%s' "$luci_day" "$luci_seconds" "$luci_hash")"
+        luci_branch="$(git -C "$luci_repo" branch --format='%(refname:strip=3)' --remote --no-abbrev --contains 2>/dev/null | tail -n1)"
+        luci_branch="${luci_branch:-$(git -C "$luci_repo" -c core.abbrev=7 branch --format='%(refname:strip=2)' --contains 2>/dev/null | tail -n1)}"
+        if [[ "$luci_branch" == "master" ]]; then
+          luci_variant="LuCI Master"
+        else
+          luci_variant="LuCI ${luci_branch:-unknown} branch"
+        fi
+
+        grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME || true
+        if [[ -s DEVICE_NAME ]]; then
+          echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> "$GITHUB_ENV"
+        fi
+        echo "RELEASE_VERSION=$release_version" >> "$GITHUB_ENV"
+        echo "OPENWRT_VERSION=$openwrt_version" >> "$GITHUB_ENV"
+        echo "FULL_KERNEL_VERSION=$full_kernel_version" >> "$GITHUB_ENV"
+        echo "LUCI_VERSION=$luci_variant $luci_version" >> "$GITHUB_ENV"
+        echo "Firmware release version: $release_version"
+        echo "OpenWrt version: $openwrt_version"
+        echo "Full kernel version: $full_kernel_version"
+        echo "LuCI version: $luci_variant $luci_version"
+        echo "status=success" >> "$GITHUB_OUTPUT"
