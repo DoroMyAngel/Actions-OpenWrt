@@ -104,6 +104,79 @@ runs:
         ./scripts/feeds update -a
         ./scripts/feeds install -a
 
+    - name: Configure PassWall2 GeoData package and default directory
+      shell: bash
+      working-directory: openwrt
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        from pathlib import Path
+
+        root = Path("feeds/passwall_luci/luci-app-passwall2")
+        makefile = root / "Makefile"
+        defaults = root / "root/usr/share/passwall2/0_default_config"
+        rule_lua = root / "luasrc/model/cbi/passwall2/client/rule.lua"
+
+        for path in (makefile, defaults, rule_lua):
+            if not path.is_file():
+                raise SystemExit(f"ERROR: expected PassWall2 source file is missing: {path}")
+
+        # Remove only the two bundled V2Ray GeoData runtime dependencies.
+        text = makefile.read_text()
+        for dependency in ("+v2ray-geoip", "+v2ray-geosite"):
+            if text.count(dependency) != 1:
+                raise SystemExit(
+                    f"ERROR: expected exactly one {dependency} in PassWall2 Makefile; "
+                    f"found {text.count(dependency)}"
+                )
+            text = text.replace(dependency, "", 1)
+        if "+geoview" not in text:
+            raise SystemExit("ERROR: geoview dependency is missing; refusing to continue")
+        makefile.write_text(text)
+
+        # Preserve the Loyalsoldier update URLs; change only the asset directory.
+        text = defaults.read_text()
+        old_default = "option v2ray_location_asset '/usr/share/v2ray/'"
+        new_default = "option v2ray_location_asset '/usr/share/geodata/'"
+        if text.count(old_default) != 1:
+            raise SystemExit(
+                f"ERROR: expected exactly one stock GeoData directory in {defaults}; "
+                f"found {text.count(old_default)}"
+            )
+        defaults.write_text(text.replace(old_default, new_default, 1))
+
+        text = rule_lua.read_text()
+        old_lua_default = 'o.default = "/usr/share/v2ray/"'
+        new_lua_default = 'o.default = "/usr/share/geodata/"'
+        if text.count(old_lua_default) != 1:
+            raise SystemExit(
+                f"ERROR: expected exactly one stock GeoData directory in {rule_lua}; "
+                f"found {text.count(old_lua_default)}"
+            )
+        rule_lua.write_text(text.replace(old_lua_default, new_lua_default, 1))
+
+        # Verify package metadata, runtime/UI defaults and update URLs.
+        make_check = makefile.read_text()
+        defaults_check = defaults.read_text()
+        lua_check = rule_lua.read_text()
+        if "+v2ray-geoip" in make_check or "+v2ray-geosite" in make_check:
+            raise SystemExit("ERROR: a V2Ray GeoData package dependency remains")
+        if make_check.count("+geoview") != 1:
+            raise SystemExit("ERROR: geoview dependency verification failed")
+        if defaults_check.count(new_default) != 1 or lua_check.count(new_lua_default) != 1:
+            raise SystemExit("ERROR: PassWall2 GeoData directory verification failed")
+        for filename in ("geoip.dat", "geosite.dat"):
+            url = f"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/{filename}"
+            if url not in defaults_check:
+                raise SystemExit(f"ERROR: Loyalsoldier update URL changed or missing: {url}")
+
+        print("PassWall2 patch verified:")
+        print("  - Removed v2ray-geoip and v2ray-geosite dependencies")
+        print("  - Retained geoview")
+        print("  - Set runtime and LuCI GeoData directory to /usr/share/geodata/")
+        print("  - Preserved Loyalsoldier automatic-update URLs")
+        PY
+
     - name: Update Sing-box and Xray to latest upstream releases
       shell: bash
       working-directory: openwrt
