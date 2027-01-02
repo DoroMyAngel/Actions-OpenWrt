@@ -112,7 +112,7 @@ runs:
         python3 - <<'PY'
         from pathlib import Path
 
-        root = Path("feeds/passwall_luci/luci-app-passwall2")
+        root = Path("feeds/passwall2/luci-app-passwall2")
         makefile = root / "Makefile"
         defaults = root / "root/usr/share/passwall2/0_default_config"
         rule_lua = root / "luasrc/model/cbi/passwall2/client/rule.lua"
